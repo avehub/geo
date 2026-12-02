@@ -19,6 +19,7 @@ const report = {
   subtitle: '同一份数据，三种讲法：老板版 / 执行版 / 白标版',
   staticNote: '报告里的数字取自诊断页的静态口径，演示模式不重算。',
   round: '轮次',
+  variant: '版本',
   render: '生成报告',
   empty: '选择一轮已完成的采集，再生成报告。',
   roundUnavailable: '排队中、采集中或失败的轮次不能出报告。',

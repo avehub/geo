@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -6,11 +7,11 @@ import {
   Empty,
   Form,
   Input,
-  Radio,
   Row,
   Select,
   Space,
   Switch,
+  theme,
   Typography,
 } from 'antd';
 import { FileDoneOutlined } from '@ant-design/icons';
@@ -38,12 +39,24 @@ import { enumLabel } from '../i18n/enum-label';
  */
 const UNRENDERABLE_STATUSES: readonly RoundStatus[] = ['queued', 'running', 'failed'];
 
+/** 两列设置项的标签与提示：标签 12px，提示占固定高度，左右两列下沿对齐。 */
+const FIELD_LABEL_STYLE: CSSProperties = {
+  fontSize: 12,
+  display: 'inline-block',
+  marginBottom: 4,
+};
+const FIELD_HINT_STYLE: CSSProperties = { fontSize: 12, marginBottom: 0, minHeight: 20 };
+
 /**
  * M7 报告与分享：同一份数据，三种讲法（老板版 / 执行版 / 白标版）。
  *
  * # 版本差异由**后端给哪些节**决定
  * 前端不按版本裁剪 `doc.sections`（`demo/handlers/report.ts` 已经按 `SEED_VARIANT_SECTIONS` 挑好了）。
  * 这样"老板版只有结论"这件事只有一个真值源，界面不会和导出文件各说一套。
+ *
+ * # 版本选择器与轮次同形态
+ * 两个都是「小号灰标签 + 整行宽 `Select` + 固定高度提示」的两列字段：版本不再用并排按钮，
+ * 于是窄屏（`xs`）下两列会自然堆叠，设置区也不会被三个按钮撑出第二行。
  *
  * # 🔴 白标信息要显式点「生成报告」才生效
  * `whiteLabel` 不进 query key（否则每敲一个字就重渲一次报告，还带着 demo 的假延迟）；
@@ -53,6 +66,7 @@ const UNRENDERABLE_STATUSES: readonly RoundStatus[] = ['queued', 'running', 'fai
 export default function ReportPage() {
   const { id: projectId = '' } = useParams();
   const { t } = useTranslation();
+  const { token } = theme.useToken();
 
   const [roundId, setRoundId] = useState<string | null>(null);
   const [variant, setVariant] = useState<ReportVariant>('executive');
@@ -124,12 +138,13 @@ export default function ReportPage() {
         }
       >
         <Row gutter={16}>
-          <Col span={10}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={FIELD_LABEL_STYLE}>
               {t('report.round')}
             </Typography.Text>
-            <Select
+            <Select<string>
               style={{ width: '100%' }}
+              aria-label={t('report.round')}
               value={selectedRoundId ?? undefined}
               placeholder={t('report.round')}
               onChange={setRoundId}
@@ -140,58 +155,85 @@ export default function ReportPage() {
                 label: `${round.label} · ${enumLabel(t, 'collection.statuses', round.status)}`,
               }))}
             />
-            {hasUnrenderable && (
-              <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-                {t('report.roundUnavailable')}
-              </Typography.Paragraph>
-            )}
+            <Typography.Paragraph type="secondary" style={FIELD_HINT_STYLE}>
+              {hasUnrenderable ? t('report.roundUnavailable') : null}
+            </Typography.Paragraph>
           </Col>
-          <Col span={14}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('report.variants.executive')} / {t('report.variants.detailed')} /{' '}
-              {t('report.variants.white_label')}
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={FIELD_LABEL_STYLE}>
+              {t('report.variant')}
             </Typography.Text>
-            <Radio.Group
+            {/* 版本与轮次同形态：下拉框而不是并排按钮，设置区只留两行等宽控件。 */}
+            <Select<ReportVariant>
+              style={{ width: '100%' }}
+              aria-label={t('report.variant')}
               value={variant}
-              onChange={(event) => setVariant(event.target.value as ReportVariant)}
+              onChange={(value) => setVariant(value)}
               options={[...REPORT_VARIANT_VALUES].map((value) => ({
                 value,
                 label: enumLabel(t, 'report.variants', value),
               }))}
-              optionType="button"
-              buttonStyle="solid"
             />
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
+            <Typography.Paragraph type="secondary" style={FIELD_HINT_STYLE}>
               {enumLabel(t, 'report.variantHints', variant)}
             </Typography.Paragraph>
           </Col>
         </Row>
 
-        <Space size={8} style={{ marginTop: 12 }} align="center">
-          <Switch checked={includeEvidence} onChange={setIncludeEvidence} size="small" />
-          <Typography.Text>{t('report.includeEvidence')}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {t('report.evidenceHint')}
-          </Typography.Text>
-        </Space>
+        <div
+          style={{
+            marginTop: 16,
+            paddingTop: 16,
+            borderTop: `1px solid ${token.colorBorderSecondary}`,
+          }}
+        >
+          <Space size={8} align="center" wrap>
+            <Switch checked={includeEvidence} onChange={setIncludeEvidence} size="small" />
+            <Typography.Text>{t('report.includeEvidence')}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('report.evidenceHint')}
+            </Typography.Text>
+          </Space>
+        </div>
 
         {variant === 'white_label' && (
-          <Form layout="vertical" size="small" style={{ marginTop: 12, maxWidth: 520 }}>
+          <Form
+            layout="vertical"
+            size="small"
+            style={{
+              marginTop: 16,
+              padding: 16,
+              background: token.colorFillQuaternary,
+              border: `1px solid ${token.colorBorderSecondary}`,
+              borderRadius: token.borderRadiusLG,
+            }}
+          >
             <Typography.Text strong>{t('report.whiteLabel.title')}</Typography.Text>
-            <Form.Item label={t('report.whiteLabel.agencyName')} style={{ marginBottom: 8 }}>
-              <Input value={agencyName} onChange={(event) => setAgencyName(event.target.value)} />
-            </Form.Item>
-            <Form.Item label={t('report.whiteLabel.contact')} style={{ marginBottom: 8 }}>
-              <Input value={contact} onChange={(event) => setContact(event.target.value)} />
-            </Form.Item>
-            <Form.Item
-              label={t('report.whiteLabel.logoUrl')}
-              style={{ marginBottom: 8 }}
-              extra={t('report.whiteLabel.logoOptional')}
-            >
-              <Input value={logoUrl} onChange={(event) => setLogoUrl(event.target.value)} />
-            </Form.Item>
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+            <Row gutter={16} style={{ marginTop: 8 }}>
+              <Col xs={24} md={12}>
+                <Form.Item label={t('report.whiteLabel.agencyName')} style={{ marginBottom: 12 }}>
+                  <Input
+                    value={agencyName}
+                    onChange={(event) => setAgencyName(event.target.value)}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={12}>
+                <Form.Item label={t('report.whiteLabel.contact')} style={{ marginBottom: 12 }}>
+                  <Input value={contact} onChange={(event) => setContact(event.target.value)} />
+                </Form.Item>
+              </Col>
+              <Col span={24}>
+                <Form.Item
+                  label={t('report.whiteLabel.logoUrl')}
+                  style={{ marginBottom: 8 }}
+                  extra={t('report.whiteLabel.logoOptional')}
+                >
+                  <Input value={logoUrl} onChange={(event) => setLogoUrl(event.target.value)} />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
               {`${t('report.whiteLabel.defaultHintLive')} ${t('report.whiteLabel.applyHint')}`}
             </Typography.Paragraph>
           </Form>

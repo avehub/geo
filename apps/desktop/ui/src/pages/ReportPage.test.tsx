@@ -11,7 +11,7 @@
  * - 免责声明与口径说明每一版都在（合规红线，AGENTS 规则 6）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import ReportPage from './ReportPage';
@@ -78,20 +78,24 @@ async function generate(user: ReturnType<typeof userEvent.setup>, title: string 
 }
 
 /**
- * 切报告版本。
+ * 切报告版本：点「版本」下拉框，再点同名选项。
  *
- * ⚠ 用 `fireEvent.click` 而不是 `user.click`：antd 的 `Radio.Button` 把真正的 `<input>`
- * 藏成 `pointer-events: none`（可见的是外面那个 label），user-event 会直接拒绝点它。
- * 与 `pages/PromptSetPage.test.tsx` 里点 Radio 的既有口径一致。
+ * 与 `selectRound` 同一套写法（`title` + `aria-selected` 定位选项），
+ * 这样版本与轮次两个控件在测试里的交互口径也一致。
  */
-function clickVariant(name: string) {
-  fireEvent.click(screen.getByRole('radio', { name }));
+async function selectVariant(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('combobox', { name: '版本' }));
+  const options = (await screen.findAllByTitle(name)).filter((element) =>
+    element.hasAttribute('aria-selected'),
+  );
+  expect(options).toHaveLength(1);
+  await user.click(options[0]);
 }
 
 /** 切到某一轮。 */
 async function selectRound(user: ReturnType<typeof userEvent.setup>, roundId: string) {
   const round = SEED_COLLECTION_ROUNDS.find((entry) => entry.id === roundId)!;
-  await user.click(screen.getByRole('combobox'));
+  await user.click(screen.getByRole('combobox', { name: '轮次' }));
   const options = (await screen.findAllByTitle(new RegExp(round.label))).filter((element) =>
     element.hasAttribute('aria-selected'),
   );
@@ -138,7 +142,7 @@ describe('ReportPage · 生成之前', () => {
     expect(screen.queryByText('导出与分享')).not.toBeInTheDocument();
 
     // 进行中那轮在下拉里是 disabled 的（`partial` 可以出，`running` 不行）。
-    await userEvent.setup().click(screen.getByRole('combobox'));
+    await userEvent.setup().click(screen.getByRole('combobox', { name: '轮次' }));
     const live = SEED_COLLECTION_ROUNDS[3];
     expect(live.status).toBe('running');
     const liveOption = (await screen.findAllByTitle(new RegExp(live.label))).find((element) =>
@@ -151,13 +155,20 @@ describe('ReportPage · 生成之前', () => {
     expect(trialOption?.closest('.ant-select-item-option-disabled')).toBeNull();
   });
 
-  it('三个版本的说明就在单选按钮旁边（选哪个就说哪个的差别）', async () => {
+  it('版本是下拉框（与轮次同一形态），选中哪个就说明哪个的差别', async () => {
+    const user = userEvent.setup();
     renderPage();
     await waitLoaded();
 
+    // 🔴 不再是三个并排的单选按钮。
+    expect(screen.queryByRole('radio')).toBeNull();
+    const variantSelect = screen
+      .getByRole('combobox', { name: '版本' })
+      .closest('.ant-select') as HTMLElement;
+    expect(variantSelect.querySelector('.ant-select-selection-item')).toHaveTextContent('老板版');
     expect(screen.getByText('1 页结论 + 3 个数字 + 下一步')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: '老板版' })).toBeChecked();
-    clickVariant('白标版');
+
+    await selectVariant(user, '白标版');
     expect(
       await screen.findByText('服务商署名，去掉漏斗与核查明细'),
     ).toBeInTheDocument();
@@ -256,7 +267,7 @@ describe('ReportPage · 执行版与小样本轮', () => {
     await waitLoaded();
     await generate(user, `${BRAND} · GEO 体检简报（${RETEST_LABEL}）`);
 
-    clickVariant('执行版');
+    await selectVariant(user, '执行版');
     // 版本进 query key ⇒ 换版本自动重渲，不必再点一次「生成报告」。
     await waitFor(() =>
       expect(screen.getByText(`${BRAND} · GEO 体检执行报告（${RETEST_LABEL}）`)).toBeInTheDocument(),
@@ -296,7 +307,7 @@ describe('ReportPage · 执行版与小样本轮', () => {
     renderPage();
     await waitLoaded();
     await selectRound(user, SEED_BASELINE_ROUND_ID);
-    clickVariant('执行版');
+    await selectVariant(user, '执行版');
     await generate(user, /GEO 体检执行报告/);
 
     const rows = SEED_REPORTS[SEED_BASELINE_ROUND_ID].evidence_rows;
@@ -312,7 +323,7 @@ describe('ReportPage · 白标版', () => {
     const user = userEvent.setup();
     renderPage();
     await waitLoaded();
-    clickVariant('白标版');
+    await selectVariant(user, '白标版');
     await generate(user, `${BRAND} · GEO 体检报告（${RETEST_LABEL}）`);
 
     expect(renderedSections()).toEqual([
@@ -333,7 +344,7 @@ describe('ReportPage · 白标版', () => {
     const user = userEvent.setup();
     renderPage();
     await waitLoaded();
-    clickVariant('白标版');
+    await selectVariant(user, '白标版');
     await generate(user, `${BRAND} · GEO 体检报告（${RETEST_LABEL}）`);
 
     await user.type(inputUnderLabel('服务商名称'), 'Suzhou Sample Agency');
@@ -359,7 +370,7 @@ describe('ReportPage · 白标版', () => {
     const user = userEvent.setup();
     renderPage();
     await waitLoaded();
-    clickVariant('白标版');
+    await selectVariant(user, '白标版');
     await generate(user, `${BRAND} · GEO 体检报告（${RETEST_LABEL}）`);
     expect(screen.queryByText(/Suzhou Sample Agency/)).not.toBeInTheDocument();
 

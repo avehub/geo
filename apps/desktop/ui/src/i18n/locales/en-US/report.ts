@@ -12,6 +12,7 @@ const report: ResourceBundle['report'] = {
   subtitle: 'One data set, three tellings: executive, detailed and white label',
   staticNote: 'The figures in a report come from the static diagnosis spec; demo mode does not recompute them.',
   round: 'Round',
+  variant: 'Version',
   render: 'Render report',
   empty: 'Pick a finished collection round, then render the report.',
   roundUnavailable: 'Queued, running and failed rounds cannot produce a report.',

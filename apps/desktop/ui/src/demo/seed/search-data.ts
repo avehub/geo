@@ -14,17 +14,17 @@
  * - `SEED_SELF_INDEX_SNAPSHOTS` 进库但**本轮只读**（DR-118：命令面不加，寄生
  *   `collection_*` 的写路径 + `search_board` 的读出口）；
  * - `SEED_SEARCH_SOURCE_PROBES`（自检结论）**不进库**：它是"探测结果"的替身、
- *   `search_source_test` 不联网（规则 2）；
- * - `SEED_SEARCH_TRAFFIC_SPLIT`（客户自己的流量分布）**进库但只读**：`search_board` 要按项目
- *   端出这个站点的分布、归档项目自然回空数组（DR-111），所以它需要 `project_id`；
- *   本轮没有写命令，真后端由 `analytics` 组的来源分析算出。
+ *   `search_source_test` 不联网（规则 2）。
  *
- * # 🔴 三个刻意安排的"不完美"，都是为了让走查看得见（§5.2 第 5 / 11 / 13 条）
+ * # 🔴 2026-12-02 平台优先展示后的种子收口
+ * demo 只种三个主平台的四个源（百度 AI 面 / 百度传统面 / GSC / Bing）；
+ * 头条、百度统计、人工填报与流量分布种子随页面一并移除（裁定见
+ * `docs/superpowers/specs/2026-12-02-webmaster-platform-first-layout-design.md`）。
+ *
+ * # 🔴 两个刻意安排的"不完美"，都是为了让走查看得见（§5.2 第 5 / 11 条）
  * ① `gsc` 的 `data_through` 比其他源**早 3 天**且 `completeness: 'sampled'`
  *   （GSC 每种搜索类型每天最多 5 万行、超出**静默采样**，DR-110）⇒ 汇总区间收敛与旗标可走查；
- * ② `toutiao` 整批数据停在 **2026-08-20**（`STALE_AFTER_DAYS = 35` 之外）⇒ `stale_sources` 非空；
- * ③ `baidu_tongji` 三行**没有任何 A 类指标**（`impressions` / `clicks` 全 `null`，会话数只在
- *   C 类留档里）⇒ "站内分析的会话数永不进曝光合计"这条护栏（DR-110 护栏 2）可走查。
+ * ② `baidu_ziyuan_ai` 自陈灰度期数据不全 ⇒ `completeness: 'partial'`，AI 面旗标可走查。
  *
  * # 合规（规则 6）与出处（规则 11 / DR-115）
  * 机会的 `basis` 只摊开数字，不出现"保证排名 / 霸屏 / 第一 / 最"一类绝对化表述；
@@ -44,7 +44,6 @@ import type {
   SiteChannelStatus,
   WindowSource,
 } from '../../api/types';
-import type { SearchTrafficShareRow } from '../types';
 import { MAPPING_VERSION } from '../../api/search-mapping';
 import { SEED_BASELINE_ROUND_ID, SEED_LIVE_ROUND_ID, SEED_RETEST_ROUND_ID } from './collection-rounds';
 import { SEED_ACTIVE_PROJECT_ID } from './projects';
@@ -68,10 +67,7 @@ export const SEED_SEARCH_PERIOD_END = '2026-09-27';
 /** 多数源的数据截至日；🔴 `gsc` 比它**早 3 天**（§5.2 第 5 条，区间收敛的走查点）。 */
 export const SEED_SEARCH_DATA_THROUGH = '2026-09-27';
 export const SEED_SEARCH_GSC_DATA_THROUGH = '2026-09-24';
-/** 头条那一批停在 8 月 20 日 ⇒ 距 `SEED_SEARCH_AS_OF` 41 天，越过 `STALE_AFTER_DAYS = 35`。 */
-export const SEED_SEARCH_TOUTIAO_DATA_THROUGH = '2026-08-20';
-
-/** 一个源这一批数据的区间 / 截至日 / 完整性（🔴 只有 `toutiao` 是过期的那个例外）。 */
+/** 一个源这一批数据的区间 / 截至日 / 完整性。 */
 interface MetricWindow {
   period_start: string;
   period_end: string;
@@ -87,11 +83,13 @@ const SEPTEMBER = {
 };
 
 /**
- * 每个源的窗口。🔴 `Partial`：只有**真的种子了数据**的源在这里出现，
- * 二期两个源（`sogou` / `so_360`）连窗口都没有——它们本轮不渲染入口、也不给数据（DR-92 / DR-108）。
+ * 每个源的窗口。🔴 `Partial`：只有**真的种子了数据**的源在这里出现。
  *
- * `window_source` 的口径（DR-98）：百度《AI 流量分析》的导出**没有日期列**、人工填报更是用户说了算
- * ⇒ 这两个源记 `user_stated`（界面写"区间由导入时确认"）；其余源的平台导出自带区间 ⇒ `platform`。
+ * 2026-12-02 产品裁定：demo 只种三个主平台（百度两个源 / GSC / Bing），
+ * 头条、百度统计、人工填报不再进种子；搜狗 / 360 仍是二期、也不给数据。
+ *
+ * `window_source` 的口径（DR-98）：百度《AI 流量分析》的导出**没有日期列** ⇒ `user_stated`
+ * （界面写"区间由导入时确认"）；其余源的平台导出自带区间 ⇒ `platform`。
  */
 const WINDOW_BY_SOURCE: Readonly<Partial<Record<SearchSourceKind, MetricWindow>>> = {
   // 灰度期：平台自陈"部分站点无数据" ⇒ `partial`（DR-110）。
@@ -102,12 +100,6 @@ const WINDOW_BY_SOURCE: Readonly<Partial<Record<SearchSourceKind, MetricWindow>>
   baidu_ziyuan: {
     ...SEPTEMBER, data_through: SEED_SEARCH_DATA_THROUGH, imported_at: '2026-09-28T01:24:00Z',
     completeness: 'full', window_source: 'platform',
-  },
-  // 🔴 故意过期：8 月那一批之后再没导过（头条新站延时是 DR-110 点名的 `partial` 成因之一）。
-  toutiao: {
-    period_start: '2026-08-01', period_end: '2026-08-20',
-    data_through: SEED_SEARCH_TOUTIAO_DATA_THROUGH, imported_at: '2026-09-02T03:10:00Z',
-    completeness: 'partial', window_source: 'platform',
   },
   // 🔴 早 3 天 + `sampled`：GSC 每种搜索类型每天最多 5 万行，超出部分**静默**采样（DR-110）。
   // 🔴 那 3 天不是魔数：`imported_at` 定在 9/27 时，目录表的 `gsc.lag_days = 3` 正好把
@@ -120,18 +112,10 @@ const WINDOW_BY_SOURCE: Readonly<Partial<Record<SearchSourceKind, MetricWindow>>
     ...SEPTEMBER, data_through: SEED_SEARCH_DATA_THROUGH, imported_at: '2026-09-28T01:34:00Z',
     completeness: 'full', window_source: 'platform',
   },
-  baidu_tongji: {
-    ...SEPTEMBER, data_through: SEED_SEARCH_DATA_THROUGH, imported_at: '2026-09-28T01:40:00Z',
-    completeness: 'full', window_source: 'platform',
-  },
-  manual: {
-    ...SEPTEMBER, data_through: SEED_SEARCH_DATA_THROUGH, imported_at: '2026-09-28T01:44:00Z',
-    completeness: 'full', window_source: 'user_stated',
-  },
 };
 
 // ---------------------------------------------------------------------------
-// 一期 7 个源（DR-92）
+// 一期主平台 4 个源（2026-12-02：只保留 Google / Bing / 百度）
 // ---------------------------------------------------------------------------
 
 /**
@@ -143,6 +127,7 @@ const WINDOW_BY_SOURCE: Readonly<Partial<Record<SearchSourceKind, MetricWindow>>
  * `credentials_state` / `secret_ref` 同一条纪律：`auth_mode: 'none'` ⇒ `not_required` + `null`；
  * `auth_mode: 'oauth'` ⇒ `missing` + `keyring://search/<kind>`（账号级两段，DR-96）。
  * 🔴 规则 3：库里只有**引用串**，一个形如 token 的值都没有；demo 里 `stored` 永不出现（DR-99）。
+ * 🔴 2026-12-02 产品裁定：这里只种三个主平台的四个源；头条 / 百度统计 / 人工填报从 demo 数据中移除。
  */
 export const SEED_SEARCH_SOURCES: SearchSource[] = [
   {
@@ -164,16 +149,6 @@ export const SEED_SEARCH_SOURCES: SearchSource[] = [
     check_detail: { code: 'search_traffic_keywords_verified', params: {} },
     note: null,
     created_at: '2026-09-12T02:12:00Z', updated_at: '2026-09-28T01:24:00Z',
-  },
-  {
-    id: 'demo-ssrc-toutiao', project_id: SEED_ACTIVE_PROJECT_ID, kind: 'toutiao',
-    auth_mode: 'none', ingest_modes: ['paste_parse', 'file_import', 'manual_entry'],
-    status: 'ready', region: 'cn', group: 'webmaster_cn',
-    binding: { siteUrl: SEED_SITE_DOMAIN }, credentials_state: 'not_required', secret_ref: null,
-    data_through: SEED_SEARCH_TOUTIAO_DATA_THROUGH, checked_at: '2026-09-02T03:10:00Z',
-    check_detail: { code: 'search_toutiao_delayed', params: { through: '2026-08-20', days: '41' } },
-    note: '等头条把 9 月的数据放出来再导一次；这一批不参与"近 30 天"的合计。',
-    created_at: '2026-09-02T03:00:00Z', updated_at: '2026-09-02T03:10:00Z',
   },
   {
     id: 'demo-ssrc-gsc', project_id: SEED_ACTIVE_PROJECT_ID, kind: 'gsc',
@@ -198,26 +173,6 @@ export const SEED_SEARCH_SOURCES: SearchSource[] = [
     check_detail: { code: 'search_bing_verified_no_api', params: {} },
     note: null,
     created_at: '2026-09-12T02:16:00Z', updated_at: '2026-09-28T01:34:00Z',
-  },
-  {
-    id: 'demo-ssrc-baidu-tongji', project_id: SEED_ACTIVE_PROJECT_ID, kind: 'baidu_tongji',
-    auth_mode: 'oauth', ingest_modes: ['api', 'paste_parse', 'file_import', 'manual_entry'],
-    status: 'ready', region: 'cn', group: 'analytics',
-    binding: { siteId: 'lanz-hb-2024' }, credentials_state: 'missing',
-    secret_ref: 'keyring://search/baidu_tongji',
-    data_through: SEED_SEARCH_DATA_THROUGH, checked_at: '2026-09-28T01:40:00Z',
-    check_detail: { code: 'search_tongji_verified', params: {} },
-    note: '接进来只为回答"客户到底该先接哪个站长平台"，不当曝光数据用。',
-    created_at: '2026-09-12T02:18:00Z', updated_at: '2026-09-28T01:40:00Z',
-  },
-  {
-    id: 'demo-ssrc-manual', project_id: SEED_ACTIVE_PROJECT_ID, kind: 'manual',
-    auth_mode: 'none', ingest_modes: ['manual_entry'],
-    status: 'ready', region: 'both', group: 'webmaster_cn',
-    binding: {}, credentials_state: 'not_required', secret_ref: null,
-    data_through: SEED_SEARCH_DATA_THROUGH, checked_at: null, check_detail: null,
-    note: '兜底：客户手里那份没有后台的渠道（行业目录站、协会网站）由市场同事按月手工填报。',
-    created_at: '2026-09-12T02:20:00Z', updated_at: '2026-09-28T01:44:00Z',
   },
 ];
 
@@ -333,10 +288,6 @@ const METRIC_ROWS: readonly MetricSeedRow[] = [
   // 🔴 规则 4（`landing_role_mismatch`）：改造意图的词落在 `role: news` 的案例页上。
   { source_kind: 'baidu_ziyuan', surface: 'web_search', query: '水泥厂除尘改造方案', page_url: `${SEED_SITE_DOMAIN}/news/dust-retrofit-case`, impressions: 1060, clicks: 33, ctr: 0.0311, citations: null, ai_clicks: null },
 
-  // ---- 头条搜索（3 行，🔴 8 月那一批，已过期）----
-  { source_kind: 'toutiao', surface: 'web_search', query: '工业除尘器', page_url: `${SEED_SITE_DOMAIN}/`, impressions: 960, clicks: 27, ctr: 0.0281, citations: null, ai_clicks: null },
-  { source_kind: 'toutiao', surface: 'web_search', query: '布袋除尘器厂家', page_url: `${SEED_SITE_DOMAIN}/products/bag-filter`, impressions: 540, clicks: 16, ctr: 0.0296, citations: null, ai_clicks: null },
-  { source_kind: 'toutiao', surface: 'web_search', query: '车间粉尘治理方案', page_url: `${SEED_SITE_DOMAIN}/service`, impressions: 305, clicks: 7, ctr: 0.023, citations: null, ai_clicks: null },
 
   // ---- Google Search Console（5 行，🔴 `sampled` 且截至日早 3 天）----
   { source_kind: 'gsc', surface: 'web_search', query: 'bag filter dust collector', page_url: `${SEED_SITE_DOMAIN}/products/bag-filter`, impressions: 2140, clicks: 61, ctr: 0.0285, citations: null, ai_clicks: null },
@@ -346,21 +297,11 @@ const METRIC_ROWS: readonly MetricSeedRow[] = [
   { source_kind: 'gsc', surface: 'web_search', query: 'pulse jet bag filter specifications', page_url: `${SEED_SITE_DOMAIN}/products/bag-filter`, impressions: 355, clicks: 12, ctr: 0.0338, citations: null, ai_clicks: null },
 
   // ---- Bing Webmaster Tools（3 行）----
-  { source_kind: 'bing_wmt', surface: 'web_search', query: 'bag filter dust collector', page_url: `${SEED_SITE_DOMAIN}/products/bag-filter`, impressions: 480, clicks: 17, ctr: 0.0354, citations: null, ai_clicks: null },
-  { source_kind: 'bing_wmt', surface: 'web_search', query: 'industrial dust extractor', page_url: `${SEED_SITE_DOMAIN}/`, impressions: 265, clicks: 8, ctr: 0.0302, citations: null, ai_clicks: null },
-  { source_kind: 'bing_wmt', surface: 'web_search', query: 'dust collector maintenance service', page_url: `${SEED_SITE_DOMAIN}/service`, impressions: 140, clicks: 5, ctr: 0.0357, citations: null, ai_clicks: null },
+  { source_kind: 'bing_wmt', surface: 'web_search', query: 'bag filter dust collector', page_url: `${SEED_SITE_DOMAIN}/products/bag-filter`, impressions: 480, clicks: 25, ctr: 0.0521, citations: null, ai_clicks: null },
+  { source_kind: 'bing_wmt', surface: 'web_search', query: 'industrial dust extractor', page_url: `${SEED_SITE_DOMAIN}/`, impressions: 265, clicks: 12, ctr: 0.0453, citations: null, ai_clicks: null },
+  { source_kind: 'bing_wmt', surface: 'web_search', query: 'dust collector maintenance service', page_url: `${SEED_SITE_DOMAIN}/service`, impressions: 140, clicks: 8, ctr: 0.0571, citations: null, ai_clicks: null },
 
-  // ---- 百度统计（3 行，🔴 站内分析：A 类指标全 `null`，会话数只在 C 类留档里）----
-  // DR-95 C 类 + DR-110 护栏 2：量纲是会话，规范列里**没有** `sessions` 这个落库位 ⇒
-  // 用 0 顶替就等于把它混进曝光合计（DR-94："没有这一列"与"这一列是 0"是两个结论）。
-  { source_kind: 'baidu_tongji', surface: 'web_search', query: '工业除尘器', page_url: `${SEED_SITE_DOMAIN}/`, impressions: null, clicks: null, ctr: null, citations: null, ai_clicks: null },
-  { source_kind: 'baidu_tongji', surface: 'web_search', query: '布袋除尘器厂家', page_url: `${SEED_SITE_DOMAIN}/products/bag-filter`, impressions: null, clicks: null, ctr: null, citations: null, ai_clicks: null },
-  { source_kind: 'baidu_tongji', surface: 'web_search', query: '车间粉尘治理方案', page_url: `${SEED_SITE_DOMAIN}/service`, impressions: null, clicks: null, ctr: null, citations: null, ai_clicks: null },
 
-  // ---- 人工填报（3 行，兜底渠道）----
-  { source_kind: 'manual', surface: 'web_search', query: '澜舟除尘设备怎么样', page_url: `${SEED_SITE_DOMAIN}/`, impressions: 210, clicks: 12, ctr: 0.0571, citations: null, ai_clicks: null },
-  { source_kind: 'manual', surface: 'web_search', query: '除尘器环保验收标准', page_url: `${SEED_SITE_DOMAIN}/qualification`, impressions: 180, clicks: 7, ctr: 0.0389, citations: null, ai_clicks: null },
-  { source_kind: 'manual', surface: 'web_search', query: '苏州除尘设备生产厂家', page_url: `${SEED_SITE_DOMAIN}/about`, impressions: 95, clicks: 4, ctr: 0.0421, citations: null, ai_clicks: null },
 ];
 
 /** 紧凑行 → `SearchQueryMetric`（`id` 由下标推导，稳定字面量 `demo-sqm-001` …）。 */
@@ -428,13 +369,10 @@ export const SEED_SEARCH_AI_OVERVIEWS: SearchAiOverview[] = [
  */
 export const SEED_SEARCH_NATIVE_EXTRAS: SearchNativeExtra[] = [
   { id: 'demo-sne-001', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'bing_wmt', label: 'Grounding Queries', value: 128, metric_id: null, observed_at: '2026-09-28T01:34:00Z' },
-  { id: 'demo-sne-002', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'bing_wmt', label: 'Grounding Queries', value: 46, metric_id: 'demo-sqm-022', observed_at: '2026-09-28T01:34:00Z' },
+  { id: 'demo-sne-002', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'bing_wmt', label: 'Grounding Queries', value: 46, metric_id: 'demo-sqm-019', observed_at: '2026-09-28T01:34:00Z' },
   { id: 'demo-sne-003', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'baidu_ziyuan_ai', label: '引用页面量', value: 37, metric_id: null, observed_at: '2026-09-28T01:20:00Z' },
   { id: 'demo-sne-004', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'baidu_ziyuan', label: '平均排名', value: 8.4, metric_id: 'demo-sqm-008', observed_at: '2026-09-28T01:24:00Z' },
-  { id: 'demo-sne-005', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'gsc', label: 'Position', value: 12.6, metric_id: 'demo-sqm-017', observed_at: '2026-09-27T01:30:00Z' },
-  { id: 'demo-sne-006', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'baidu_tongji', label: '会话数', value: 412, metric_id: 'demo-sqm-025', observed_at: '2026-09-28T01:40:00Z' },
-  { id: 'demo-sne-007', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'baidu_tongji', label: '会话数', value: 188, metric_id: 'demo-sqm-026', observed_at: '2026-09-28T01:40:00Z' },
-  { id: 'demo-sne-008', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'baidu_tongji', label: '会话数', value: 96, metric_id: 'demo-sqm-027', observed_at: '2026-09-28T01:40:00Z' },
+  { id: 'demo-sne-005', project_id: SEED_ACTIVE_PROJECT_ID, source_kind: 'gsc', label: 'Position', value: 12.6, metric_id: 'demo-sqm-014', observed_at: '2026-09-27T01:30:00Z' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -452,8 +390,8 @@ export const SEED_SEARCH_OPPORTUNITIES: SearchOpportunity[] = [
   {
     id: 'demo-sop-001', project_id: SEED_ACTIVE_PROJECT_ID, rule_id: 1,
     title_key: 'webmasterData.rules.high_impression_low_ctr.name',
-    basis: '「工业除尘器」在百度传统面与头条两个平台合计 5780 次曝光、200 次点击，重算点击率 3.46%；同一批词在自建索引里的位次带是 top3 ~ top10，本站同位次经验区间的下界比它高。',
-    evidence_metric_ids: ['demo-sqm-008', 'demo-sqm-014'],
+    basis: '「工业除尘器」在百度传统面有 4820 次曝光、173 次点击，重算点击率 3.59%；同一批词在自建索引里的位次带是 top3 ~ top10，本站同位次经验区间的下界比它高。',
+    evidence_metric_ids: ['demo-sqm-008'],
     prescription_category: 'site_structure', impact: 'high', difficulty: 'low',
     confidence: 0.82, status: 'new',
     created_at: '2026-09-28T02:20:00Z', updated_at: '2026-09-28T02:20:00Z',
@@ -480,7 +418,7 @@ export const SEED_SEARCH_OPPORTUNITIES: SearchOpportunity[] = [
     id: 'demo-sop-004', project_id: SEED_ACTIVE_PROJECT_ID, rule_id: 4,
     title_key: 'webmasterData.rules.landing_role_mismatch.name',
     basis: '「水泥厂除尘改造方案」与 cement plant dust control retrofit 合计 1470 次曝光全部落在 /news/dust-retrofit-case（页面角色 news）；同族的 product 角色页 /products/bag-filter 在这两个词上没有曝光，改造意图的量没有落到能承接转化的页面上。',
-    evidence_metric_ids: ['demo-sqm-013', 'demo-sqm-020'],
+    evidence_metric_ids: ['demo-sqm-013', 'demo-sqm-017'],
     prescription_category: 'site_structure', impact: 'medium', difficulty: 'high',
     confidence: 0.79, status: 'adopted',
     created_at: '2026-09-28T02:26:00Z', updated_at: '2026-09-29T01:10:00Z',
@@ -489,7 +427,7 @@ export const SEED_SEARCH_OPPORTUNITIES: SearchOpportunity[] = [
     id: 'demo-sop-005', project_id: SEED_ACTIVE_PROJECT_ID, rule_id: 5,
     title_key: 'webmasterData.rules.crawl_blocked_with_demand.name',
     basis: '售后服务页 /service 在 9 月合计 2410 次曝光（百度传统面 1240、GSC 620、百度 AI 面 410、Bing 140），而站点接入的页面清单里这一页 crawlable = false；自建索引三轮快照的 robots_ok 也都是 false。',
-    evidence_metric_ids: ['demo-sqm-012', 'demo-sqm-019', 'demo-sqm-005', 'demo-sqm-024'],
+    evidence_metric_ids: ['demo-sqm-012', 'demo-sqm-016', 'demo-sqm-005', 'demo-sqm-021'],
     prescription_category: 'site_structure', impact: 'high', difficulty: 'low',
     confidence: 0.91, status: 'new',
     created_at: '2026-09-28T02:28:00Z', updated_at: '2026-09-28T02:28:00Z',
@@ -497,8 +435,8 @@ export const SEED_SEARCH_OPPORTUNITIES: SearchOpportunity[] = [
   {
     id: 'demo-sop-006', project_id: SEED_ACTIVE_PROJECT_ID, rule_id: 6,
     title_key: 'webmasterData.rules.trend_divergence.name',
-    basis: '品牌词「澜舟除尘设备怎么样」9 月合计曝光 715 次（人工填报 210 + 百度 AI 面 505），而 M3 第 2 → 3 轮的品牌覆盖率从 42% 升到 55%：自有覆盖率涨了，站外品牌需求没有跟着涨，两条曲线方向不一致。',
-    evidence_metric_ids: ['demo-sqm-028', 'demo-sqm-007'],
+    basis: '品牌词「澜舟除尘设备怎么样」9 月在百度 AI 面有 505 次曝光、34 次点击，而 M3 第 2 → 3 轮的品牌覆盖率从 42% 升到 55%：自有覆盖率涨了，站外品牌需求没有跟着涨，两条曲线方向不一致。',
+    evidence_metric_ids: ['demo-sqm-007'],
     prescription_category: 'source_layout', impact: 'medium', difficulty: 'medium',
     confidence: 0.68, status: 'ignored',
     created_at: '2026-09-28T02:30:00Z', updated_at: '2026-09-29T01:12:00Z',
@@ -540,18 +478,10 @@ export const SEED_SELF_INDEX_SNAPSHOTS: SelfIndexSnapshot[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// 客户自己的流量来源分布（DR-111 `suggestSources` 的输入）
+// 客户自己的流量来源分布：2026-12-02 随百度统计一起从 demo 数据移除
 // ---------------------------------------------------------------------------
 
 /**
- * 🔴 **这是这个客户的分布，不是市场份额表**（DR-111 明令禁止内置默认推荐：
- * 同一时期百度份额有 38.1% 与 53.32% 两种口径，任何写死的假设都会在某个客户身上错得离谱）。
- * 数据来自百度统计「来源分析」那一份的归类，三项之和为 1（§5.2 第 14 条）。
- * 🔴 刻意**不含** `sogou` / `so_360` / `other`：这个客户的量确实不在这几家，
- * 而"覆盖全部 7 个引擎"恰恰是市场份额表才有的形状（判据据此把两种东西区分开）。
+ * 页面不再展示「该接哪几个平台」，百度统计也从 demo 中隐藏 ⇒ 这份分布不再进种子。
+ * `SearchBoardResult.traffic_split` 仍保留在契约里（真后端可能继续端出），demo 端回空数组。
  */
-export const SEED_SEARCH_TRAFFIC_SPLIT: SearchTrafficShareRow[] = [
-  { project_id: SEED_ACTIVE_PROJECT_ID, engine: 'baidu', share: 0.62 },
-  { project_id: SEED_ACTIVE_PROJECT_ID, engine: 'google', share: 0.21 },
-  { project_id: SEED_ACTIVE_PROJECT_ID, engine: 'toutiao', share: 0.17 },
-];

@@ -80,7 +80,6 @@ import {
   SEED_SEARCH_OPPORTUNITIES,
   SEED_SEARCH_QUERY_METRICS,
   SEED_SEARCH_SOURCES,
-  SEED_SEARCH_TRAFFIC_SPLIT,
   SEED_SELF_INDEX_SNAPSHOTS,
 } from './seed/search-data';
 import { SEED_SETTINGS } from './seed/settings';
@@ -193,9 +192,9 @@ export function createDemoDb(): DemoDb {
     // 是为了让 `search_board` 的 `self_index_summary` 有一个可聚合的真值，而不是现算一份静态数字。
     selfIndexSnapshots: SEED_SELF_INDEX_SNAPSHOTS,
     // 🔴 本轮**只读**（DR-111：接入建议的唯一输入，真后端由百度统计的来源分析算出）。
-    // 进库是为了让"这个项目有没有分布"有一个真值：归档项目没有行 ⇒ 回空数组 ⇒ 界面显示空态，
-    // 而不是替它编一份通用推荐。
-    searchTrafficSplit: SEED_SEARCH_TRAFFIC_SPLIT,
+    // 2026-12-02：页面不再展示接入建议，百度统计也退出 demo 种子 ⇒ 分布为空数组。
+    // 契约字段 `traffic_split` 保留（真后端可能继续端出），demo 不编造一份推荐。
+    searchTrafficSplit: [],
   });
 }
 

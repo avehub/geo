@@ -182,6 +182,21 @@ const webmasterData: ResourceBundle['webmasterData'] = {
     global: 'Overseas',
   },
 
+  platforms: {
+    title: 'Data sources',
+    hint: 'Only Google, Bing and Baidu are shown; AI traffic analysis and index / keyword data are items under Baidu.',
+    connected: '{{done}} / {{total}} connected',
+    baidu: { name: 'Baidu', product: 'Baidu Search Resource Platform' },
+    google: { name: 'Google', product: 'Google Search Console' },
+    bing: { name: 'Bing', product: 'Bing Webmaster Tools' },
+  },
+  platformModules: {
+    baidu_ziyuan_ai: 'AI traffic analysis',
+    baidu_ziyuan: 'Index / keyword traffic',
+    gsc: 'Search performance',
+    bing_wmt: 'Search performance',
+  },
+
   surfaces: {
     web_search: 'Classic search',
     ai_answer: 'AI answers',

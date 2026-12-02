@@ -14,13 +14,12 @@ import {
   SEARCH_QUERY_CSV_HEADER,
 } from '../api/constants';
 import { describeIpcError } from '../api/errors';
-import { catalogEntryOf, renderableCatalog, searchSecretRef } from '../api/search-catalog';
+import { catalogEntryOf, primarySourceKinds, searchSecretRef } from '../api/search-catalog';
 import {
   defaultSearchFilter,
   filterNativeExtras,
   pivotMetrics,
   reconcile,
-  suggestSources,
   summarizeMetrics,
   type SearchFilter,
 } from '../api/search-compose';
@@ -31,7 +30,6 @@ import type {
   SearchSourceKind,
 } from '../api/types';
 import AggregateSummaryBar from '../components/AggregateSummaryBar';
-import AutoCollectStatusCard from '../components/AutoCollectStatusCard';
 import OpportunityCard from '../components/OpportunityCard';
 import SearchImportModal, { type SearchImportTemplate } from '../components/SearchImportModal';
 import SearchMetricPanels from '../components/SearchMetricPanels';
@@ -79,21 +77,19 @@ const TEMPLATES: Record<SearchImportTemplate, readonly string[]> = {
  * demo 与桌面端共用同一份）。所以"取消勾选一个平台 ⇒ 合计 / CTR / 区间当场重算"是
  * `setFilter` 触发重算的**数据流结果**，这里没有一处副作用在算指标（AGENTS 规则 9）。
  *
- * # 🔴 三句常驻说明各就各位（DR-99，走查 4）
- * `demoBody` 贴页顶、`metricNote` 贴汇总段顶、`staticNote` 贴机会段顶，
- * **一律直接渲染**、不藏进问号 tooltip；`pasteNote` 常驻在粘贴弹窗底部（DR-113）。
- * 这一页"一半真一半假"（汇总真算、机会是静态清单），不说清就会被读成"分析坏了"。
+ * # 🔴 两句常驻说明各就各位（DR-99，走查 4）
+ * `liveBody` 贴页顶、`metricNote` 贴汇总段顶，**一律直接渲染**、不藏进问号 tooltip；
+ * `pasteNote` 常驻在粘贴弹窗底部（DR-113）。2026-11-19 起不再渲染 `demoBody` / `staticNote`。
  *
- * # 🔴 五段各归一个组件（单文件 ≤400 行的拆分口径）
- * ① 数据源墙 + 接入建议条 → `SearchSourceCards`；① 末的自动采集状态卡 → `AutoCollectStatusCard`；
- * ② 汇总条 + 四个筛选器 → `AggregateSummaryBar`；③④ AI 引用表现 / C 类面板 / 对账密集表 →
- * `SearchMetricPanels`；⑤ 一张机会卡 → `OpportunityCard`。本页只留状态、IPC 接线与段序。
+ * # 🔴 四段各归一个组件（单文件 ≤400 行的拆分口径）
+ * ① 三平台数据源卡 → `SearchSourceCards`；② 汇总条 + 四个筛选器 → `AggregateSummaryBar`；
+ * ③④ AI 引用表现 / C 类面板 / 对账密集表 → `SearchMetricPanels`；⑤ 一张机会卡 → `OpportunityCard`。
+ * 本页只留状态、IPC 接线与段序。
  *
- * # 接入建议条（DR-111）
- * 分布数字来自 `search_board` 的 `traffic_split`（真后端由百度统计的来源分析算出，demo 由种子端出），
- * 建议本身由 `suggestSources` 在前端现算。🔴 **空数组是合法输入**：没有站内分析数据时
- * `suggestSources` 回空、界面显示 `onboarding.empty`（"没有数据时不显示任何通用推荐"），
- * **不**编一份市场份额表出来——同一时期百度份额有 38.1% 与 53.32% 两种口径，猜必错。
+ * # 2026-12-02 展示层修订（平台优先）
+ * 数据源区只展示 Google / Bing / 百度三张平台卡，百度的 AI 面与传统面是卡内数据项；
+ * 头条 / 百度统计 / 人工填报直接隐藏，「该接哪几个平台」与「自动采集」两张卡删除。
+ * 详见 `docs/superpowers/specs/2026-12-02-webmaster-platform-first-layout-design.md`。
  */
 export default function WebmasterDataPage() {
   const { id: projectId = '' } = useParams();
@@ -129,8 +125,6 @@ export default function WebmasterDataPage() {
   const overviews = useMemo(() => board?.ai_overviews ?? [], [board]);
   const extras = useMemo(() => board?.native_extras ?? [], [board]);
   const opportunities = useMemo(() => board?.opportunities ?? [], [board]);
-  const summary = board?.self_index_summary ?? null;
-  const trafficSplit = useMemo(() => board?.traffic_split ?? [], [board]);
   const selfIndexSnapshots = useMemo(() => board?.self_index_snapshots ?? [], [board]);
   const reconciliation = useMemo(
     () => reconcile(selfIndexSnapshots, metrics),
@@ -158,16 +152,15 @@ export default function WebmasterDataPage() {
     [metrics, filter, asOf],
   );
   const pivotRows = useMemo(() => pivotMetrics(metrics, filter), [metrics, filter]);
-  /** 平台筛选器与两个导入弹窗的可选集：一期源（二期源一个入口都不给，DR-92）。 */
+  /** 平台筛选器与两个导入弹窗的可选集：只有三个主平台的四个数据项（2026-12-02 裁定）。 */
   // 2026-11-13 裁定 B8：Store 版不提供更依赖浏览器取数的数据源新建入口
   const platformOptions = useMemo(
     () =>
-      renderableCatalog()
-        .filter((entry) => !isStoreBuild() || !BROWSER_ONLY_SOURCE_KINDS.includes(entry.kind))
-        .map((entry) => entry.kind),
+      primarySourceKinds().filter(
+        (kind) => !isStoreBuild() || !BROWSER_ONLY_SOURCE_KINDS.includes(kind),
+      ),
     [],
   );
-  const suggestions = useMemo(() => suggestSources(trafficSplit), [trafficSplit]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['search-board', projectId] });
@@ -275,19 +268,15 @@ export default function WebmasterDataPage() {
         {t('webmasterData.trademarkNote')}
       </Typography.Paragraph>
 
-      {/* ① 数据源：接入建议条 + 三分组卡片墙（DR-104 / DR-111）。 */}
+      {/* ① 数据源：三张平台卡（2026-12-02：Google / Bing / 百度），数据项挂在平台下面。 */}
       <SearchSourceCards
         sources={sources}
         metrics={metrics}
         asOf={asOf}
-        suggestions={suggestions}
         busyKind={busyKind}
         onConfigure={setConfiguring}
         configureDisabled={ingestDisabled}
       />
-
-      {/* ① 末：L1 自有抽样 + L2 令牌状态（DR-116 / DR-118，卡上不画 CTR 曲线）。 */}
-      <AutoCollectStatusCard summary={summary} sources={sources} />
 
       {/* 🔴 常驻说明③（DR-99）：三层归一的口径，贴在汇总段顶。 */}
       <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>

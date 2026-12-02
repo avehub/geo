@@ -127,7 +127,7 @@
 |---|---|---|---|
 | E-1 | CSV 行判据只实现 `required`/`invalid_format`/`row_invalid` 三种，**未移植** `too_long`/`out_of_range`/`not_allowed` | 需要 `MAX_PROMPT_CHARS`/`MAX_WEIGHT`/`MAX_REPEAT_COUNT` 与整份广告法词库，`api/constants.ts` 里**没有前端镜像**；凭空造一份就是新漂移面 | `csv_io.rs:198-243` |
 | E-2 | `group_name` 留空存 `null`，**不**回填 `intent.label_zh()` | 那是一张 7 条的**中文**表，写进 handler 直接踩门禁 7；前端已有本地化的 `__ungrouped__` 路径（`pages/PromptSetPage.tsx:35-40`） | `csv_io.rs:269-273` |
-| E-3 | `prompt_set_generate` 是**克隆**（取项目里条目最多的那份），不是真生成 | 真生成要跑「模板展开 → LLM 扩写 → 口语化改写 → 竞品同框 → 去重」整条管线，AGENTS 规则 9 明令 demo 不许实现。取"条目最多"而非写死基线 id：用户删掉基线后仍可克隆 | — |
+| E-3 | `prompt_set_generate` 是**克隆**（取项目里条目最多的那份），不是真生成 | 真生成要跑「模板展开 → LLM 扩写 → 口语化改写 → 竞品同框 → 去重」整条管线，AGENTS 规则 9 明令 demo 不许实现。取「条目最多」而非写死基线 id：用户删掉基线后仍可克隆。入参 `options`（`target_count` / `intents` / `repeat_count`）一律忽略；**2026-11-20 起 `industry` 已从 `GenerateOptions` 删除**，真后端取 `project.industry` | — |
 | E-4 | 生成出的 `version` 恒为 **1**（真后端按项目内最大 version+1 递增） | "版本"的语义是 P0-B 的**采集轮次**；demo 没有轮次概念，编一个递增数字反而像在演一条不存在的环比链路 | — |
 | E-5 | `content_hash` = `demo-{条目数}-{文本总长}`，**不做哈希运算** | AGENTS 规则 9。三个性质同时成立：`demo-` 前缀（一眼看出是占位）、内容一变它就变、纯函数零依赖（不引 crypto） | — |
 | E-6 | `prompt_set_dedupe` 回**静态**报告（kept=全部、removed=[]、duplicate_pairs=0） | 真口径是字符 3-gram Jaccard ≥0.85，那是 Rust 纯函数，P0-C 还要复用 | — |
@@ -669,3 +669,12 @@
 | 编号 | 后端行为（真值源） | demo 行为 | 理由与代价 |
 |---|---|---|---|
 | E-83 | 关键词 / FAQ / 知识库 / Prompt 题库 / 文章方向与文章生成的模型上下文统一由 `geo_domain::grounding` 装配：实体卡 `official` 字段进「官方口径事实」，`pending` / `disputed` 只进「待确认/存疑」并显式标注不得断言；知识库只收 `approved` 且 `verified_at` 非空，按用途模块过滤 + 焦点词排序 + 字符预算；五个入口共用 `【引用规则】`。文章模板 `kb_modules` 从“只记录”变为真实参与检索。 | demo 仍按 E-52 / E-53 / E-62 / E-66 返回预置池或克隆题库，**不调模型、不装配 grounding**；`staticNote` / `demoBody` 继续常驻。 | 规则 9 / 规则 2 / 规则 6。🔴 代价三条：① demo 无法走查“参考了什么”，只能走查产物形态；② `pending` / `disputed` 虽被隔离并标注，模型仍可能误用，必须靠人工评审兜底；③ 知识检索是焦点词子串匹配 + 预算截断，没有向量检索，长尾同义表述可能召回不到。 |
+
+## §4r 2026-12-02 站长数据平台优先展示（E-84）
+
+> 产品负责人 2026-12-02 裁定：站长数据页只展示 Google / Bing / 百度三个平台；
+> 设计见 `2026-12-02-webmaster-platform-first-layout-design.md`。本轮不改命令面与 Rust 侧。
+
+| 编号 | 后端行为（真值源） | demo 行为 | 理由与代价 |
+|---|---|---|---|
+| E-84 | `geo-domain::search` 的源目录仍保留 **9 个 `SearchSourceKind`**（含头条 / 百度统计 / 人工填报 / 搜狗 / 360），`search_board` DTO 仍可返回这些源与 `traffic_split`。真后端若已有这些源的数据，接口层仍能端出。 | demo 种子只保留三个主平台的四个源（`baidu_ziyuan_ai` / `baidu_ziyuan` / `gsc` / `bing_wmt`）：头条、百度统计、人工填报的源行 / 指标 / C 类留档 / 流量分布全部移除；页面主区只渲染三张平台卡，并删除「该接哪几个平台」与「自动采集」两张卡。传统面汇总由 20,090 / 650 重算为 17,800 / 592，区间从“无共同区间”变为 2026-09-01 ~ 2026-09-24（受 GSC 限制）。 | 规则 8 / 规则 9。🔴 代价四条：① demo 不再演示“陈旧数据 / 站内分析排除 / 人工填报兜底”三个走查点，相关种子判据改为“隐藏源不得出现”；② 真后端若已有头条 / 百度统计 / 人工填报的数据，页面不展示，形成“数据在库、界面看不到”的风险，Plan C 需要为这三个源补产品裁定（恢复入口或停止采集）；③ `traffic_split` 契约字段保留但 demo 回空，接入建议卡不再有界面出口；④ 自动采集卡删除后，`self_index_summary` 仍由 `search_board` 返回，但页面不再消费；抽样对账仍用 `self_index_snapshots`。 |

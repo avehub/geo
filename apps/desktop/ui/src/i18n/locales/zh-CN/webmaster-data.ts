@@ -175,6 +175,22 @@ const webmasterData = {
     global: '海外',
   },
 
+  /** 平台优先展示（2026-12-02）：主区只给三张平台卡。 */
+  platforms: {
+    title: '数据源',
+    hint: '只展示 Google、Bing、百度三个平台；AI 流量分析与索引量 / 关键词是百度平台下的数据项。',
+    connected: '{{done}} / {{total}} 项已接入',
+    baidu: { name: '百度', product: '百度搜索资源平台' },
+    google: { name: 'Google', product: 'Google Search Console' },
+    bing: { name: '必应', product: 'Bing Webmaster Tools' },
+  },
+  platformModules: {
+    baidu_ziyuan_ai: 'AI 流量分析',
+    baidu_ziyuan: '索引量 / 流量与关键词',
+    gsc: '搜索效果',
+    bing_wmt: '搜索表现',
+  },
+
   surfaces: {
     web_search: '传统搜索',
     ai_answer: 'AI 回答',

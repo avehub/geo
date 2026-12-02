@@ -30,6 +30,7 @@
 | [`superpowers/specs/2026-10-01-entity-card-slim-and-knowledge-base-design.md`](superpowers/specs/2026-10-01-entity-card-slim-and-knowledge-base-design.md) | 实体卡瘦身与知识库前身设计 |
 | [`superpowers/specs/2026-10-10-kb-redesign-and-article-studio-design.md`](superpowers/specs/2026-10-10-kb-redesign-and-article-studio-design.md) | **改知识库卡片、修订留痕、文章管理前必读** |
 | [`superpowers/specs/2026-12-02-article-studio-layout-redesign.md`](superpowers/specs/2026-12-02-article-studio-layout-redesign.md) | **改文章管理页布局 / Tab / 评审默认路径前必读**（四 Tab、整行内容、运行后回评审） |
+| [`superpowers/specs/2026-12-02-webmaster-platform-first-layout-design.md`](superpowers/specs/2026-12-02-webmaster-platform-first-layout-design.md) | **改站长数据页数据源区 / 平台卡前必读**（三平台 Google / Bing / 百度；AI 流量分析与索引量是百度卡内数据项；隐藏头条 / 百度统计 / 人工填报；删除自动采集卡） |
 | [`superpowers/specs/2026-10-12-webmaster-data-integration-design.md`](superpowers/specs/2026-10-12-webmaster-data-integration-design.md) | **改站长数据导入 / 归一 / 机会 / 凭据前必读**；先看 §3.4c 的**禁止模拟登录**裁定（DR-114 / DR-115） |
 | [`superpowers/specs/2026-10-29-project-overview-home-design.md`](superpowers/specs/2026-10-29-project-overview-home-design.md) | **改首页轮次锚定、待办、M9 组合口径前必读** |
 | [`superpowers/specs/2026-10-29-portfolio-overview-design.md`](superpowers/specs/2026-10-29-portfolio-overview-design.md) | **改 `/portfolio` 组合总览前必读**（命令面零新增；比率不平均、不求和、不跨项目环比） |

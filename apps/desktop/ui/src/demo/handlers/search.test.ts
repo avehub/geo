@@ -40,7 +40,6 @@ import {
   SEED_SEARCH_QUERY_METRICS,
   SEED_SEARCH_SOURCES,
   SEED_SEARCH_SOURCE_PROBES,
-  SEED_SEARCH_TRAFFIC_SPLIT,
   SEED_SELF_INDEX_SNAPSHOTS,
 } from '../seed/search-data';
 import { SEED_SITE_DOMAIN } from '../seed/site';
@@ -157,17 +156,10 @@ describe('demo/handlers/search · search_board（六块首屏 + 自建索引覆�
     );
   });
 
-  it('traffic_split 端出这个项目的流量三分（DR-111：分布数字来自种子，不是内置的市场份额表）', async () => {
+  it('traffic_split 在 2026-12-02 后为空：页面不再展示接入建议，百度统计也退出 demo 种子', async () => {
     const result = await board();
-
-    // 🔴 端出来的是**契约形状**（`engine` + `share`）：库里的行还挂着 `project_id`，
-    // 那是 demo 的存储细节，不许跟着回到前端（照 `SearchSource` 与种子行的关系）。
-    expect(result.traffic_split).toEqual(
-      SEED_SEARCH_TRAFFIC_SPLIT.map(({ engine, share }) => ({ engine, share })),
-    );
-    // 深拷：改返回体不许污染内存库，否则第二次 board() 会拿到被改过的分布。
-    result.traffic_split[0]!.share = 0.01;
-    expect((await board()).traffic_split[0]?.share).toBe(0.62);
+    // 契约字段保留（真后端可能继续端出），demo 不编造任何推荐分布。
+    expect(result.traffic_split).toEqual([]);
   });
 
   it('没有快照的项目回 null（界面显示空态，不抛错）；归档项目六块都空、流量分布也空', async () => {
@@ -346,7 +338,7 @@ describe('demo/handlers/search · search_source_upsert / _remove / _test', () =>
   it('移除源 ⇒ 依赖它指标的机会一起失效，剩余机会的证据 id 不再悬空', async () => {
     const before = await board();
     const removedIds = new Set(
-      before.metrics.filter((row) => row.source_kind === 'toutiao').map((row) => row.id),
+      before.metrics.filter((row) => row.source_kind === 'gsc').map((row) => row.id),
     );
     expect(
       before.opportunities.some((row) =>
@@ -356,7 +348,7 @@ describe('demo/handlers/search · search_source_upsert / _remove / _test', () =>
 
     await demoInvoke('search_source_remove', {
       project_id: SEED_ACTIVE_PROJECT_ID,
-      kind: 'toutiao',
+      kind: 'gsc',
     });
     const after = await board();
     const liveMetricIds = new Set(after.metrics.map((row) => row.id));
@@ -369,24 +361,12 @@ describe('demo/handlers/search · search_source_upsert / _remove / _test', () =>
     expect(after.opportunities.length).toBeLessThan(before.opportunities.length);
   });
 
-  it('移除站内分析源 ⇒ 流量分布一起清空，接入建议不再基于已删数据（DR-111）', async () => {
-    expect((await board()).traffic_split.length).toBeGreaterThan(0);
-
-    await demoInvoke('search_source_remove', {
-      project_id: SEED_ACTIVE_PROJECT_ID,
-      kind: 'baidu_tongji',
-    });
-    const after = await board();
-
-    expect(after.traffic_split).toEqual([]);
-    expect(after.sources.some((row) => row.kind === 'baidu_tongji')).toBe(false);
-  });
 
   it('自检**不联网**：结论逐字来自预置表，翻 checked_at / check_detail / status', async () => {
-    const probe = SEED_SEARCH_SOURCE_PROBES.toutiao;
+    const probe = SEED_SEARCH_SOURCE_PROBES.gsc;
     const source = await demoInvoke<SearchSource>('search_source_test', {
       project_id: SEED_ACTIVE_PROJECT_ID,
-      kind: 'toutiao',
+      kind: 'gsc',
     });
 
     expect(source.check_detail).toStrictEqual(probe.check_detail);
@@ -395,7 +375,7 @@ describe('demo/handlers/search · search_source_upsert / _remove / _test', () =>
     expect(source.updated_at).toBe(source.checked_at);
     // 自检不动数据：明细行数与截至日都不变。
     expect(getDemoDb().searchMetrics).toHaveLength(SEED_SEARCH_QUERY_METRICS.length);
-    expect(source.data_through).toBe('2026-08-20');
+    expect(source.data_through).toBe('2026-09-24');
   });
 
   it('自检即建档：这个项目还没有该源的行时先按目录表补一行，再写结论（照 site_channel_test）', async () => {

@@ -96,19 +96,16 @@ import {
 } from './seed/site';
 import {
   AGGREGATE_WINDOW_LIMITED_KEY,
-  SEARCH_TRAFFIC_ENGINE_VALUES,
-  SUGGEST_NOW_KEY,
   defaultSearchFilter,
-  filterMetrics,
   isAnalyticsSource,
   isStaleData,
-  suggestSources,
   summarizeMetrics,
 } from '../api/search-compose';
 import { SEARCH_CTR_BENCHMARKS, ctrReferenceBand } from '../api/search-benchmark';
 import {
   SEARCH_SOURCE_CATALOG,
   catalogEntryOf,
+  platformOf,
   resolveDataThrough,
   searchSecretRef,
 } from '../api/search-catalog';
@@ -125,8 +122,6 @@ import {
   SEED_SEARCH_QUERY_METRICS,
   SEED_SEARCH_SOURCES,
   SEED_SEARCH_SOURCE_PROBES,
-  SEED_SEARCH_TOUTIAO_DATA_THROUGH,
-  SEED_SEARCH_TRAFFIC_SPLIT,
   SEED_SELF_INDEX_SNAPSHOTS,
 } from './seed/search-data';
 import type { SearchFilter } from '../api/search-compose';
@@ -674,16 +669,14 @@ describe('demo/seed · 确定性（§B-4）', () => {
     // + **DR-119 知识库留痕那 4 条**（`SEED_KB_REVISIONS` 3 行 × `edited_at` = 3，
     //   再加 `verified_at` 那行的 `new_value` 本身就是一个时间戳字面量 = 1；
     //   `old_value` 那条是 `null`，不贡献）。
-    // + **M5.5 站长数据那 85 条**（源 20 = 7 行 × created_at/updated_at = 14 再加 6 行的
-    //   `checked_at`（人工填报那一行是 `null`，不贡献）；指标 30 = 30 行 × `imported_at`
-    //   （由 `metricOf` 从周期常量补齐，所以它在种子文本里**不是**字面量）；AI 汇总 1；
-    //   C 类留档 8；机会 12 = 6 行 × created_at/updated_at；自建索引快照 14 = 14 行 × `observed_at`。
-    //   🔴 两处刻意**不贡献**：`SEED_SEARCH_SOURCE_PROBES` 那 7 条不进库（`search_source_test`
-    //   逐字端出，规则 2），`SEED_SEARCH_TRAFFIC_SPLIT` 3 行只有 `engine` / `share` / `project_id`、
-    //   不带时间戳（DR-111 的分布是"占比"，不是"某天的观测"）；`data_through` / `period_*`
-    //   那批是**日期**不是 RFC3339，同样一条都不算）。
+    // + **M5.5 站长数据那 65 条**（2026-12-02：只种三个主平台的四个源）
+    //   （源 12 = 4 行 × created_at/updated_at = 8 再加 4 行的 `checked_at`；
+    //   指标 21 = 21 行 × `imported_at`（由 `metricOf` 从周期常量补齐，所以它在种子文本里**不是**字面量）；
+    //   AI 汇总 1；C 类留档 5；机会 12 = 6 行 × created_at/updated_at；自建索引快照 14 = 14 行 × `observed_at`。
+    //   🔴 刻意**不贡献**：`SEED_SEARCH_SOURCE_PROBES` 那 9 条不进库（`search_source_test`
+    //   逐字端出，规则 2）；`data_through` / `period_*` 那批是**日期**不是 RFC3339，同样一条都不算）。
     // 写死而不是写下界：种子被谁悄悄删了一个时间戳也要红。
-    expect(found).toHaveLength(366);
+    expect(found).toHaveLength(346);
     for (const stamp of found) expect(stamp, stamp).toMatch(FIXED_SEED_WINDOW);
   });
 
@@ -1417,12 +1410,18 @@ function perSourceCtrs(rows: readonly SearchQueryMetric[]): number[] {
  * 把外部曲线的 `enabled_by_default` 改成 `true` —— 下面对应的判据都必须红。
  */
 describe('demo/seed · M5.5 站长数据：源清单钉在目录表上（DR-92 / DR-96 / DR-108）', () => {
-  it('一期 7 个源各一行；二期两个源连窗口都不给（开放二期只改目录表一个数字）', () => {
+  it('demo 只种三个主平台的四个源；头条 / 百度统计 / 人工填报 / 二期源都不给数据（2026-12-02 裁定）', () => {
     const phase1 = SEARCH_SOURCE_CATALOG.filter((entry) => entry.phase === 1).map((entry) => entry.kind);
     expect(phase1).toHaveLength(7);
-    expect(SEED_SEARCH_SOURCES).toHaveLength(7);
-    expect(SEED_SEARCH_SOURCES.map((row) => row.kind).sort()).toEqual([...phase1].sort());
+    const primary = ['baidu_ziyuan_ai', 'baidu_ziyuan', 'gsc', 'bing_wmt'];
+    expect(SEED_SEARCH_SOURCES).toHaveLength(4);
+    expect(SEED_SEARCH_SOURCES.map((row) => row.kind).sort()).toEqual([...primary].sort());
 
+    for (const hidden of ['toutiao', 'baidu_tongji', 'manual'] as const) {
+      expect(SEED_SEARCH_SOURCES.some((row) => row.kind === hidden), hidden).toBe(false);
+      expect(SEED_SEARCH_QUERY_METRICS.some((row) => row.source_kind === hidden), hidden).toBe(false);
+      expect(SEED_SEARCH_NATIVE_EXTRAS.some((row) => row.source_kind === hidden), hidden).toBe(false);
+    }
     for (const entry of SEARCH_SOURCE_CATALOG.filter((item) => item.phase === 2)) {
       expect(SEED_SEARCH_SOURCES.some((row) => row.kind === entry.kind), entry.kind).toBe(false);
       expect(SEED_SEARCH_QUERY_METRICS.some((row) => row.source_kind === entry.kind), entry.kind).toBe(false);
@@ -1445,8 +1444,11 @@ describe('demo/seed · M5.5 站长数据：源清单钉在目录表上（DR-92 /
       expect(source.status, source.kind).toBe('ready');
       expect(source.project_id, source.kind).toBe(SEED_ACTIVE_PROJECT_ID);
     }
-    // 三个分组都要有源（DR-104 的三分组卡片墙，缺一组界面上就是一块空白）。
-    expect(new Set(SEED_SEARCH_SOURCES.map((row) => row.group)).size).toBe(3);
+    // 三个平台卡都要有源（2026-12-02 的平台优先展示，缺一张卡界面上就是一块空白）。
+    expect(new Set(SEED_SEARCH_SOURCES.map((row) => platformOf(row.kind)))).toEqual(
+      new Set(['baidu', 'google', 'bing']),
+    );
+    expect(new Set(SEED_SEARCH_SOURCES.map((row) => row.group)).size).toBe(2);
   });
 
   it('凭据面：库里只有 `keyring://search/<kind>` 这个引用串，一个形密码的值都没有（规则 3 / DR-96）', () => {
@@ -1512,12 +1514,12 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
       expect(Math.abs((row.ctr as number) - row.clicks / row.impressions), row.id).toBeLessThanOrEqual(0.001);
       checked += 1;
     }
-    // 防空跑：30 行里 27 行带 A 类指标，百度统计那 3 行全空（判据⑬）。
-    expect(SEED_SEARCH_QUERY_METRICS).toHaveLength(30);
-    expect(checked).toBe(27);
-    // 两个面都要有行（AI 面 7 行 / 传统面 23 行）。
+    // 防空跑：21 行全部带 A 类指标（三平台四源，不再有站内分析的空行）。
+    expect(SEED_SEARCH_QUERY_METRICS).toHaveLength(21);
+    expect(checked).toBe(21);
+    // 两个面都要有行（AI 面 7 行 / 传统面 14 行）。
     expect(SEED_SEARCH_QUERY_METRICS.filter((row) => row.surface === 'ai_answer')).toHaveLength(7);
-    expect(SEED_SEARCH_QUERY_METRICS.filter((row) => row.surface === 'web_search')).toHaveLength(23);
+    expect(SEED_SEARCH_QUERY_METRICS.filter((row) => row.surface === 'web_search')).toHaveLength(14);
   });
 
   it('② AI 汇总的 ai_ctr == ai_clicks / citations —— 🔴 分母是**引用量**、不是曝光量（变异①）', () => {
@@ -1586,8 +1588,8 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
         compared += 1;
       }
     }
-    // 防空跑：传统面 6 个源里剔掉百度统计（站内分析组）= 5 组，AI 面只有百度《AI 流量分析》= 1 组。
-    expect(compared).toBe(6);
+    // 防空跑：传统面三个源（百度 / GSC / Bing）+ AI 面百度《AI 流量分析》= 4 组。
+    expect(compared).toBe(4);
   });
 
   it('④ 汇总 ctr == Σclicks ÷ Σimpressions，且🔴不等于各源 ctr 的算术平均（DR-110 护栏 3 / 变异③）', () => {
@@ -1596,9 +1598,9 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
     const webRows = SEED_SEARCH_QUERY_METRICS.filter((row) => row.surface === 'web_search');
     const totals = manualClassATotals(webRows);
 
-    // 手数的合计（20090 次曝光 / 650 次点击）与 compose 真算的必须逐字相同。
-    expect(totals.impressions).toBe(20090);
-    expect(totals.clicks).toBe(650);
+    // 手数的合计（17800 次曝光 / 592 次点击）与 compose 真算的必须逐字相同。
+    expect(totals.impressions).toBe(17800);
+    expect(totals.clicks).toBe(592);
     expect(summary.impressions).toBe(totals.impressions);
     expect(summary.clicks).toBe(totals.clicks);
     expect(summary.ctr).not.toBeNull();
@@ -1617,7 +1619,7 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
     const gsc = SEED_SEARCH_SOURCES.find((row) => row.kind === 'gsc');
     expect(gsc?.data_through).toBe(SEED_SEARCH_GSC_DATA_THROUGH);
     for (const source of SEED_SEARCH_SOURCES) {
-      if (source.kind === 'gsc' || source.kind === 'toutiao') continue;
+      if (source.kind === 'gsc') continue;
       expect(source.data_through, source.kind).toBe(SEED_SEARCH_DATA_THROUGH);
     }
 
@@ -1703,7 +1705,7 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
       expect(row.page_url.startsWith(SEED_SITE_DOMAIN), `${row.id} → ${row.page_url}`).toBe(true);
       withPage += 1;
     }
-    expect(withPage).toBeGreaterThan(20);
+    expect(withPage).toBe(20);
     for (const snapshot of SEED_SELF_INDEX_SNAPSHOTS.filter((row) => row.kind === 'page_indexability')) {
       expect(snapshot.key.startsWith(SEED_SITE_DOMAIN), snapshot.id).toBe(true);
       // 页面清单来自 M6（DR-118 ②）⇒ 必须真的在 SEED_SITE_PAGES 里。
@@ -1711,16 +1713,11 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
     }
   });
 
-  it('⑪ 演示周期钉在 2026-09；toutiao 故意过期、gsc 故意标 sampled（DR-105 / DR-110）', () => {
+  it('⑪ 演示周期钉在 2026-09；gsc 故意标 sampled，三平台都不陈旧（DR-105 / DR-110）', () => {
     expect(SEED_SEARCH_PERIOD_START).toMatch(/^2026-09-\d{2}$/);
     expect(SEED_SEARCH_PERIOD_END).toMatch(/^2026-09-\d{2}$/);
     expect(SEED_SEARCH_AS_OF).toBe('2026-09-30');
     for (const row of SEED_SEARCH_QUERY_METRICS) {
-      if (row.source_kind === 'toutiao') {
-        // 那一批故意停在 8 月（"新站数据延时"是 DR-110 点名的 partial 成因之一）。
-        expect(row.period_end, row.id).toBe(SEED_SEARCH_TOUTIAO_DATA_THROUGH);
-        continue;
-      }
       expect(row.period_start, row.id).toMatch(/^2026-09-\d{2}$/);
       expect(row.period_end, row.id).toMatch(/^2026-09-\d{2}$/);
     }
@@ -1729,15 +1726,13 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
     expect(STALE_AFTER_DAYS).toBe(35);
     expect(isStaleData('2026-08-26', SEED_SEARCH_AS_OF)).toBe(false);
     expect(isStaleData('2026-08-25', SEED_SEARCH_AS_OF)).toBe(true);
-    expect(isStaleData(SEED_SEARCH_TOUTIAO_DATA_THROUGH, SEED_SEARCH_AS_OF)).toBe(true);
     for (const source of SEED_SEARCH_SOURCES) {
-      if (source.kind === 'toutiao') continue;
       expect(isStaleData(source.data_through as string, SEED_SEARCH_AS_OF), source.kind).toBe(false);
     }
 
-    // 旗标可走查：stale_sources 非空且点名 toutiao、sampled 点名 gsc。
+    // 旗标可走查：三平台都不陈旧（没有 stale），sampled 只点名 gsc。
     const summary = summarizeMetrics(SEED_SEARCH_QUERY_METRICS, searchFilter({}), SEED_SEARCH_AS_OF);
-    expect(summary.flags.find((flag) => flag.flag === 'stale')?.source_kinds).toContain('toutiao');
+    expect(summary.flags.find((flag) => flag.flag === 'stale')).toBeUndefined();
     expect(summary.flags.find((flag) => flag.flag === 'sampled')?.source_kinds).toEqual(['gsc']);
     for (const row of SEED_SEARCH_QUERY_METRICS.filter((item) => item.source_kind === 'gsc')) {
       expect(row.completeness, row.id).toBe('sampled');
@@ -1767,57 +1762,15 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
     expect(new Set(SEED_SEARCH_OPPORTUNITIES.map((row) => row.status)).size).toBe(3);
   });
 
-  it('⑬ 百度统计那 3 行只有 sessions 类字段：A 类全 null、且不进任何合计（DR-110 护栏 2 / 变异②）', () => {
-    const tongji = SEED_SEARCH_QUERY_METRICS.filter((row) => row.source_kind === 'baidu_tongji');
-    expect(tongji).toHaveLength(3);
+  it('⑬ 头条 / 百度统计 / 人工填报已从 demo 种子移除，但契约里的站内分析分组仍在（2026-12-02）', () => {
+    for (const hidden of ['toutiao', 'baidu_tongji', 'manual'] as const) {
+      expect(SEED_SEARCH_SOURCES.some((row) => row.kind === hidden), hidden).toBe(false);
+      expect(SEED_SEARCH_QUERY_METRICS.some((row) => row.source_kind === hidden), hidden).toBe(false);
+      expect(SEED_SEARCH_NATIVE_EXTRAS.some((row) => row.source_kind === hidden), hidden).toBe(false);
+    }
+    // 契约与 compose 层的护栏不动：百度统计仍被判为 analytics，永不进 A 类合计。
     expect(isAnalyticsSource('baidu_tongji')).toBe(true);
     expect(catalogEntryOf('baidu_tongji').group).toBe('analytics');
-    for (const row of tongji) {
-      expect(row.impressions, row.id).toBeNull();
-      expect(row.clicks, row.id).toBeNull();
-      expect(row.ctr, row.id).toBeNull();
-      expect(row.citations, row.id).toBeNull();
-      expect(row.ai_clicks, row.id).toBeNull();
-    }
-
-    // 会话数只以 C 类留档的形态存在（映射表里**没有** sessions 这个落库位，DR-107）。
-    const sessions = SEED_SEARCH_NATIVE_EXTRAS.filter((row) => row.source_kind === 'baidu_tongji');
-    expect(sessions).toHaveLength(3);
-    for (const extra of sessions) {
-      expect(extra.metric_id, extra.id).not.toBeNull();
-      expect(seedMetric(extra.metric_id as string).source_kind, extra.id).toBe('baidu_tongji');
-      expect(extra.value, extra.id).toBeGreaterThan(0);
-    }
-
-    // 🔴 变异② 的护栏：明细里照样列这 3 行，合计里必须剔掉 ⇒ 行数差恰好等于它，且挂旗说明。
-    const filter = searchFilter({ surface: 'web_search' });
-    const inScope = filterMetrics(SEED_SEARCH_QUERY_METRICS, filter);
-    const summary = summarizeMetrics(SEED_SEARCH_QUERY_METRICS, filter, SEED_SEARCH_AS_OF);
-    expect(inScope.length - summary.row_count).toBe(tongji.length);
-    expect(summary.flags.find((flag) => flag.flag === 'excluded_analytics')?.source_kinds).toEqual([
-      'baidu_tongji',
-    ]);
-    expect(summary.impressions).toBe(manualClassATotals(inScope).impressions);
-  });
-
-  it('⑭ SEED_SEARCH_TRAFFIC_SPLIT 三项之和为 1，且不含任何内置默认推荐（DR-111）', () => {
-    expect(SEED_SEARCH_TRAFFIC_SPLIT).toHaveLength(3);
-    const sum = SEED_SEARCH_TRAFFIC_SPLIT.reduce((total, item) => total + item.share, 0);
-    expect(Math.abs(sum - 1)).toBeLessThanOrEqual(0.01);
-    for (const item of SEED_SEARCH_TRAFFIC_SPLIT) {
-      expect(item.share, item.engine).toBeGreaterThan(0);
-      expect(SEARCH_TRAFFIC_ENGINE_VALUES).toContain(item.engine);
-    }
-    // 这是**这个客户**的分布、不是市场份额表：覆盖全部 7 个引擎恰恰是市场份额表才有的形状。
-    expect(SEED_SEARCH_TRAFFIC_SPLIT.length).toBeLessThan(SEARCH_TRAFFIC_ENGINE_VALUES.length);
-    // 🔴 没有 analytics 数据 ⇒ 一条建议都不给，而不是端一份通用推荐。
-    expect(suggestSources([])).toEqual([]);
-    const suggestions = suggestSources(SEED_SEARCH_TRAFFIC_SPLIT);
-    expect(suggestions.map((row) => row.engine)).toEqual(['baidu', 'google', 'toutiao']);
-    for (const suggestion of suggestions) {
-      expect(suggestion.reason_key, suggestion.engine).toBe(SUGGEST_NOW_KEY);
-      expect(catalogEntryOf(suggestion.source_kind).phase).toBe(1);
-    }
   });
 
   it('⑮ 外部 CTR 曲线每条都带出处，且默认不参与判定（DR-115 / 变异⑥）', () => {
@@ -1888,12 +1841,14 @@ describe('demo/seed · M5.5 站长数据：§5.2 的 16 条自洽判据', () => 
     }
   });
 
-  it('C 类留档：三类平台独有维度都在，且 label 一律是**映射不上**的平台原文列名（DR-107）', () => {
+  it('C 类留档：三平台的平台独有维度都在，且 label 一律是**映射不上**的平台原文列名（DR-107）', () => {
     const sources = new Set(SEED_SEARCH_NATIVE_EXTRAS.map((row) => row.source_kind));
-    // §5.2 点名的三类：Bing `Grounding Queries` / 百度《AI 流量分析》引用页面量 / 百度统计会话数。
+    // 三平台各有一类：Bing `Grounding Queries` / 百度《AI 流量分析》引用页面量 / 百度平均排名 / GSC Position。
     expect(sources.has('bing_wmt')).toBe(true);
     expect(sources.has('baidu_ziyuan_ai')).toBe(true);
-    expect(sources.has('baidu_tongji')).toBe(true);
+    expect(sources.has('baidu_ziyuan')).toBe(true);
+    expect(sources.has('gsc')).toBe(true);
+    expect(sources.has('baidu_tongji')).toBe(false);
     for (const extra of SEED_SEARCH_NATIVE_EXTRAS) {
       expect(extra.label.trim(), extra.id).not.toBe('');
       expect(Number.isFinite(extra.value), extra.id).toBe(true);

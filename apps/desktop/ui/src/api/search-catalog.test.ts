@@ -13,9 +13,14 @@ import { describe, expect, it } from 'vitest';
 import enUS from '../i18n/locales/en-US';
 import zhCN from '../i18n/locales/zh-CN';
 import {
+  SEARCH_PLATFORM_CATALOG,
+  SEARCH_PLATFORM_VALUES,
   SEARCH_SOURCE_CATALOG,
   catalogByGroup,
   catalogEntryOf,
+  platformOf,
+  primaryPlatformCatalog,
+  primarySourceKinds,
   renderableCatalog,
   resolveDataThrough,
   searchSecretRef,
@@ -77,6 +82,48 @@ describe('分组与分期（DR-92 / DR-104）', () => {
     expect(rendered).not.toContain('so_360');
     expect(rendered).toHaveLength(SEARCH_SOURCE_VALUES.length - 2);
     for (const entry of renderableCatalog()) expect(entry.phase).toBe(1);
+  });
+});
+
+describe('平台优先展示（2026-12-02 产品裁定）', () => {
+  it('只给 Google / Bing / 百度三个主平台，且四个一期源各归且只归一个平台', () => {
+    expect(SEARCH_PLATFORM_VALUES).toEqual(['baidu', 'google', 'bing']);
+    const platformKinds = SEARCH_PLATFORM_CATALOG.flatMap((entry) => entry.source_kinds);
+    expect(platformKinds).toEqual([
+      'baidu_ziyuan_ai',
+      'baidu_ziyuan',
+      'gsc',
+      'bing_wmt',
+    ]);
+    // 每个 kind 恰好出现一次；头条 / 百度统计 / 人工填报 / 二期源都不在平台分组里。
+    expect(new Set(platformKinds).size).toBe(platformKinds.length);
+    for (const hidden of ['toutiao', 'baidu_tongji', 'manual', 'sogou', 'so_360'] as const) {
+      expect(platformKinds).not.toContain(hidden);
+      expect(platformOf(hidden), hidden).toBeNull();
+    }
+  });
+
+  it('平台卡片按固定顺序给出，百度的两个数据项都在同一张卡里', () => {
+    const platforms = primaryPlatformCatalog();
+    expect(platforms.map((entry) => entry.platform)).toEqual(['baidu', 'google', 'bing']);
+    expect(platforms[0]?.source_kinds).toEqual(['baidu_ziyuan_ai', 'baidu_ziyuan']);
+    expect(platforms[1]?.source_kinds).toEqual(['gsc']);
+    expect(platforms[2]?.source_kinds).toEqual(['bing_wmt']);
+    expect(primarySourceKinds()).toEqual(['baidu_ziyuan_ai', 'baidu_ziyuan', 'gsc', 'bing_wmt']);
+  });
+
+  it('平台名与数据项名的 i18n key 在两侧词典里都存在', () => {
+    for (const entry of primaryPlatformCatalog()) {
+      expect(dictionaryLeaf(zhCN, entry.name_key), entry.name_key).not.toBeNull();
+      expect(dictionaryLeaf(enUS, entry.name_key), entry.name_key).not.toBeNull();
+      expect(dictionaryLeaf(zhCN, entry.product_key), entry.product_key).not.toBeNull();
+      expect(dictionaryLeaf(enUS, entry.product_key), entry.product_key).not.toBeNull();
+    }
+    for (const kind of primarySourceKinds()) {
+      const key = `webmasterData.platformModules.${kind}`;
+      expect(dictionaryLeaf(zhCN, key), key).not.toBeNull();
+      expect(dictionaryLeaf(enUS, key), key).not.toBeNull();
+    }
   });
 });
 

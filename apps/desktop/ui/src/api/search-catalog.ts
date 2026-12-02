@@ -248,6 +248,68 @@ export const SEARCH_SOURCE_CATALOG: readonly SearchSourceCatalogEntry[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// 平台优先展示（2026-12-02 产品裁定）
+// ---------------------------------------------------------------------------
+
+/**
+ * 页面只展示的三个主平台。🔴 这是**展示层分组**，不是数据模型：
+ * `SearchSourceKind` 仍有 9 个值、目录表仍有 9 行，平台只是把它们组织成
+ * 「Google / Bing / 百度」三张卡；百度的 `ai_answer` 与 `web_search` 两个源
+ * 是同一张卡下的两个数据项。
+ *
+ * 头条 / 百度统计 / 人工填报**不在任何平台卡里**（2026-12-02 产品裁定：直接隐藏）；
+ * 搜狗 / 360 仍是二期，也不进平台卡。
+ */
+export type SearchPlatform = 'baidu' | 'google' | 'bing';
+
+export const SEARCH_PLATFORM_VALUES = ['baidu', 'google', 'bing'] as const satisfies readonly SearchPlatform[];
+
+export interface SearchPlatformCatalogEntry {
+  platform: SearchPlatform;
+  /** 平台短名（`webmasterData.platforms.<id>.name`，如「百度」「Google」「必应」）。 */
+  name_key: string;
+  /** 平台产品全名（`webmasterData.platforms.<id>.product`）。 */
+  product_key: string;
+  /** 这张平台卡下展示的数据项（一期源，顺序即卡内行序）。 */
+  source_kinds: readonly SearchSourceKind[];
+}
+
+export const SEARCH_PLATFORM_CATALOG: readonly SearchPlatformCatalogEntry[] = [
+  {
+    platform: 'baidu',
+    name_key: 'webmasterData.platforms.baidu.name',
+    product_key: 'webmasterData.platforms.baidu.product',
+    // 🔴 AI 面在前：用户最常看的是《AI 流量分析》，传统索引量在后。
+    source_kinds: ['baidu_ziyuan_ai', 'baidu_ziyuan'],
+  },
+  {
+    platform: 'google',
+    name_key: 'webmasterData.platforms.google.name',
+    product_key: 'webmasterData.platforms.google.product',
+    source_kinds: ['gsc'],
+  },
+  {
+    platform: 'bing',
+    name_key: 'webmasterData.platforms.bing.name',
+    product_key: 'webmasterData.platforms.bing.product',
+    source_kinds: ['bing_wmt'],
+  },
+];
+
+const PLATFORM_BY_KIND: Readonly<Record<SearchSourceKind, SearchPlatform | null>> = {
+  baidu_ziyuan_ai: 'baidu',
+  baidu_ziyuan: 'baidu',
+  gsc: 'google',
+  bing_wmt: 'bing',
+  // 2026-12-02 产品裁定：以下源不进平台卡（直接隐藏）。
+  toutiao: null,
+  sogou: null,
+  so_360: null,
+  baidu_tongji: null,
+  manual: null,
+};
+
+// ---------------------------------------------------------------------------
 // 查表
 // ---------------------------------------------------------------------------
 
@@ -258,6 +320,21 @@ const BY_KIND: Readonly<Record<SearchSourceKind, SearchSourceCatalogEntry>> = Ob
 /** 一个源的目录行。🔴 漏配目录行在**编译期**就红（见文件末尾的完整性网），运行期不必判空。 */
 export function catalogEntryOf(kind: SearchSourceKind): SearchSourceCatalogEntry {
   return BY_KIND[kind];
+}
+
+/** 这个源属于哪张平台卡；`null` = 2026-12-02 裁定后不在主区展示的源。 */
+export function platformOf(kind: SearchSourceKind): SearchPlatform | null {
+  return PLATFORM_BY_KIND[kind];
+}
+
+/** 三个主平台（顺序即卡片顺序）。 */
+export function primaryPlatformCatalog(): readonly SearchPlatformCatalogEntry[] {
+  return SEARCH_PLATFORM_CATALOG;
+}
+
+/** 平台卡里展示的四个一期源（也被筛选器 / 粘贴 / 导入弹窗复用）。 */
+export function primarySourceKinds(): SearchSourceKind[] {
+  return SEARCH_PLATFORM_CATALOG.flatMap((entry) => [...entry.source_kinds]);
 }
 
 /** 一期源（界面渲染集）；二期源走 `upcomingCatalog`，两者不混在一段里渲染。 */

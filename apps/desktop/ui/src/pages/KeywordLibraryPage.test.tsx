@@ -279,7 +279,7 @@ describe('KeywordLibraryPage · 站长数据叠加（DR-101）', () => {
     await waitLoaded();
 
     await waitFor(() =>
-      expect(rowOf('工业除尘器').textContent).toContain('来自 3 个平台'),
+      expect(rowOf('工业除尘器').textContent).toContain('来自 2 个平台'),
     );
     const unmatched = rowOf('焊接烟尘净化器');
     expect(unmatched.textContent).not.toContain('来自 ');

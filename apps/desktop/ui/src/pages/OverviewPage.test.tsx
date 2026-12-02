@@ -134,18 +134,18 @@ describe('OverviewPage · 默认落在最近有结论的一轮', () => {
 });
 
 describe('OverviewPage · P1 站外对账 / 交付进度 / 引擎差异', () => {
-  it('站外对账：两个面各自合计，区间收敛到头条的截至日，参与源与旗标齐备', async () => {
+  it('站外对账：两个面各自合计，区间收敛到 GSC 的截至日，参与源与旗标齐备', async () => {
     renderPage();
     await waitLoaded();
 
     await screen.findByText('站外数据对账');
-    expect(await screen.findByText('20,090')).toBeInTheDocument();
+    expect(await screen.findByText('17,800')).toBeInTheDocument();
     expect(screen.getByText('898')).toBeInTheDocument();
-    expect(screen.getByText('参与源没有共同的时间区间，合计仅作量级参考。')).toBeInTheDocument();
-    expect(screen.getAllByText(/头条搜索站长平台/).length).toBeGreaterThan(0);
-    expect(screen.getByText('参与源 6')).toBeInTheDocument();
+    expect(screen.getByText('汇总区间 2026-09-01 ~ 2026-09-24（受 Google Search Console 限制）')).toBeInTheDocument();
+    expect(screen.getAllByText(/Google Search Console/).length).toBeGreaterThan(0);
+    expect(screen.getByText('参与源 4')).toBeInTheDocument();
     expect(screen.getByText('含采样数据')).toBeInTheDocument();
-    expect(screen.getByText('站内分析已排除')).toBeInTheDocument();
+    expect(screen.queryByText('站内分析已排除')).toBeNull();
   });
 
   it('交付进度：文章评审队列与官网补丁台账的计数', async () => {

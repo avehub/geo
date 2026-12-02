@@ -33,7 +33,7 @@ import dayjs from 'dayjs';
 import { Route, Routes } from 'react-router-dom';
 
 import WebmasterDataPage from './WebmasterDataPage';
-import { MINIMUM_SAMPLE_SIZE, SELF_INDEX_RETENTION_DAYS } from '../api/constants';
+import { MINIMUM_SAMPLE_SIZE } from '../api/constants';
 import { catalogEntryOf } from '../api/search-catalog';
 import type {
   SearchAiOverview,
@@ -46,10 +46,8 @@ import type {
   SearchSource,
   SearchSourceKind,
   SelfIndexSnapshot,
-  SearchTrafficShare,
 } from '../api/types';
 import { SEARCH_RULE_KEY_BY_ID } from '../api/types';
-import { dateTimeText } from '../components/format';
 import en from '../i18n/locales/en-US';
 import zh from '../i18n/locales/zh-CN';
 import { SEED_ACTIVE_PROJECT_ID } from '../demo/seed/projects';
@@ -75,24 +73,10 @@ const PERIOD_START = day(60);
 const THROUGH_BAIDU = day(7);
 /** GSC：比百度早 3 天（§5.2 第 5 条：故意让收敛逻辑可被走查）。 */
 const THROUGH_GSC = day(10);
-/** 头条：40 天前 ⇒ 超过 `STALE_AFTER_DAYS`(35) 触发陈旧告警，同时它是区间末日的受限方。 */
-const THROUGH_TOUTIAO = day(40);
 /** 与 `THROUGH_*` 同一时刻求值，避免测试跨午夜后 as_of 与它们相差一天。 */
 const AS_OF = day(0);
 
 const SITE_URL = 'https://lanzhou.example.com';
-
-/**
- * 客户自己的流量来源分布（DR-111 `suggestSources` 的输入）。
- * 🔴 这三项是**这个站点**的来源分析结果，不是市场份额表：DR-111 明令禁止内置默认推荐
- * （同一时期百度份额有 38.1% 与 53.32% 两种口径，任何写死的假设都会在某个客户身上错得离谱）。
- * 数字与 `demo/seed/search-data.ts` 的 `SEED_SEARCH_TRAFFIC_SPLIT` 同口径（三项之和为 1）。
- */
-const TRAFFIC_SPLIT: SearchTrafficShare[] = [
-  { engine: 'baidu', share: 0.62 },
-  { engine: 'google', share: 0.21 },
-  { engine: 'toutiao', share: 0.17 },
-];
 
 function makeSource(kind: SearchSourceKind, overrides: Partial<SearchSource> = {}): SearchSource {
   const entry = catalogEntryOf(kind);
@@ -143,12 +127,9 @@ function makeMetric(id: string, kind: SearchSourceKind, overrides: Partial<Searc
 }
 
 /**
- * 手算好的五行（§5.2 第 1 条：每行 `ctr == clicks / impressions`）：
- * 🔴 刻意**没有** `bing_wmt` 的指标行：Bing 在这一批数据里只有 C 类独有维度
- * （`Grounding Queries`），给它一行曝光 0 / 点击 0 会同时踩两条口径——DR-94 的
- * "用 0 顶替没有这一列"，以及把参与源从 3 个虚增成 4 个（合计行就要给不出账了）。
+ * 手算好的四行（§5.2 第 1 条：每行 `ctr == clicks / impressions`）：
  * - `m-baidu` 与 `m-gsc` 是**同一个词面**（大小写不同）⇒ 按关键词透视时合并成一行"2 个平台"；
- * - `m-tongji` 是站内分析组：没有曝光列（§5.2 第 13 条），🔴 不得进 A 类合计，但要触发排除旗标；
+ * - `m-bing` 是 Bing 传统面，独立一个词；
  * - `m-ai` 是 AI 面：默认 `surface: 'web_search'` 的汇总里不出现，只喂 AI 引用表现那一段。
  *
  * 默认筛选下的期望：曝光 1000+500+300 = **1800**、点击 50+10+30 = **90**、
@@ -173,17 +154,12 @@ function makeMetrics(): SearchQueryMetric[] {
       data_through: THROUGH_GSC,
       completeness: 'sampled',
     }),
-    makeMetric('m-toutiao', 'toutiao', {
+    makeMetric('m-bing', 'bing_wmt', {
       query: '布袋除尘器',
       page_url: `${SITE_URL}/products/bag-filter`,
       impressions: 300,
       clicks: 30,
       ctr: 0.1,
-      data_through: THROUGH_TOUTIAO,
-      completeness: 'partial',
-    }),
-    makeMetric('m-tongji', 'baidu_tongji', {
-      query: '布袋除尘器',
       data_through: THROUGH_BAIDU,
     }),
     makeMetric('m-ai', 'baidu_ziyuan_ai', {
@@ -276,11 +252,8 @@ function makeBoard(overrides: Partial<SearchBoardResult> = {}): SearchBoardResul
     sources: [
       makeSource('baidu_ziyuan_ai', { data_through: THROUGH_BAIDU }),
       makeSource('baidu_ziyuan', { data_through: THROUGH_BAIDU }),
-      makeSource('toutiao', { data_through: THROUGH_TOUTIAO }),
       makeSource('gsc', { data_through: THROUGH_GSC }),
-      makeSource('bing_wmt', { status: 'not_configured', credentials_state: 'missing' }),
-      makeSource('baidu_tongji', { data_through: THROUGH_BAIDU }),
-      makeSource('manual', { status: 'not_configured' }),
+      makeSource('bing_wmt', { data_through: THROUGH_BAIDU }),
     ],
     metrics: makeMetrics(),
     ai_overviews: [makeOverview()],
@@ -293,7 +266,7 @@ function makeBoard(overrides: Partial<SearchBoardResult> = {}): SearchBoardResul
       last_run_at: '2026-10-12T02:18:00Z',
       rounds_covered: 4,
     },
-    traffic_split: TRAFFIC_SPLIT,
+    traffic_split: [],
     ...overrides,
   };
 }
@@ -423,47 +396,63 @@ function cjkName(label: string): RegExp {
   return new RegExp(`^${body}$`);
 }
 
-describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
+describe('WebmasterDataPage · 三平台数据源（2026-12-02 裁定）', () => {
   beforeEach(() => mockInvoke.reset());
 
-  it('三段都渲染，海外组挂可达性提示、站内分析组挂"不参与曝光合计"', async () => {
+  it('只渲染百度 / Google / 必应三张平台卡，AI 流量分析与索引量 / 关键词是百度卡内的数据项', async () => {
     stubBoard();
     renderPage();
     await waitLoaded();
 
-    expect(screen.getByText(zh.webmasterData.groups.webmaster_cn)).toBeInTheDocument();
-    expect(screen.getByText(zh.webmasterData.groups.webmaster_global)).toBeInTheDocument();
-    expect(screen.getByText(zh.webmasterData.groups.analytics)).toBeInTheDocument();
-    expectPersistent(zh.webmasterData.regionNote);
-    expectPersistent(zh.webmasterData.groupNotes.analytics);
-    // 🔴 这一句是"量纲不可混"的护栏（DR-110 护栏 2）：说明文案必须自己说出"不参与曝光合计"，
-    // 光有 `analytics` 这个组名不够。
-    expect(screen.getByText(zh.webmasterData.groupNotes.analytics)).toHaveTextContent('不参与曝光合计');
+    expect(screen.getAllByTestId(/^platform-card-/)).toHaveLength(3);
+
+    const baidu = screen.getByTestId('platform-card-baidu');
+    expect(within(baidu).getByText(zh.webmasterData.platforms.baidu.name)).toBeInTheDocument();
+    expect(within(baidu).getByText(zh.webmasterData.platforms.baidu.product)).toBeInTheDocument();
+    expect(within(baidu).getByText(zh.webmasterData.platformModules.baidu_ziyuan_ai)).toBeInTheDocument();
+    expect(within(baidu).getByText(zh.webmasterData.platformModules.baidu_ziyuan)).toBeInTheDocument();
+
+    const google = screen.getByTestId('platform-card-google');
+    expect(within(google).getByText(zh.webmasterData.platforms.google.name)).toBeInTheDocument();
+    expect(within(google).getByText(zh.webmasterData.platformModules.gsc)).toBeInTheDocument();
+
+    const bing = screen.getByTestId('platform-card-bing');
+    expect(within(bing).getByText(zh.webmasterData.platforms.bing.name)).toBeInTheDocument();
+    expect(within(bing).getByText(zh.webmasterData.platformModules.bing_wmt)).toBeInTheDocument();
+
+    expectPersistent(zh.webmasterData.platforms.hint);
   });
 
-  it('二期源（搜狗 / 360）一个入口都不渲染', async () => {
+  it('头条 / 百度统计 / 人工填报 / 二期源都不渲染', async () => {
     stubBoard();
     renderPage();
     await waitLoaded();
 
-    expect(screen.queryByText(zh.webmasterData.sources.sogou)).toBeNull();
-    expect(screen.queryByText(zh.webmasterData.sources.so_360)).toBeNull();
-    // 对照组：一期源在场（否则上一条会因为"整面墙都没渲染"而假绿）。
-    // 🔴 认在海外组那张卡**里面**：GSC 的译名同时出现在数据源墙与自动采集状态卡的
-    // L2 令牌清单里（那张卡按 `auth_mode: 'oauth'` 逐个源报凭据态），全文找会撞成两个命中。
-    const globalGroup = cardOf(zh.webmasterData.groups.webmaster_global);
-    expect(within(globalGroup).getByText(zh.webmasterData.sources.gsc)).toBeInTheDocument();
+    for (const hidden of ['toutiao', 'baidu_tongji', 'manual', 'sogou', 'so_360'] as const) {
+      expect(screen.queryByText(zh.webmasterData.sources[hidden]), hidden).toBeNull();
+    }
+    // 对照组：三个主平台的产品名在平台卡**里面**（C 类面板也会用同一个平台译名做徽章，
+    // 所以全文 `getByText` 会撞成两个命中）。
+    expect(
+      within(screen.getByTestId('platform-card-google')).getByText(zh.webmasterData.platforms.google.product),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('platform-card-bing')).getByText(zh.webmasterData.platforms.bing.product),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('platform-card-baidu')).getByText(zh.webmasterData.platforms.baidu.product),
+    ).toBeInTheDocument();
   });
 
-  it('新建项目没有任何源行时，点「配置」仍然能打开侧滑（不能要求先有一行才能建档）', async () => {
+  it('新建项目没有任何源行时，平台卡的数据项仍能打开配置侧滑（不能要求先有一行才能建档）', async () => {
     const user = userEvent.setup();
     stubBoard(makeBoard({ sources: [], metrics: [], ai_overviews: [], native_extras: [], opportunities: [], self_index_summary: null, traffic_split: [] }));
     renderPage();
     await screen.findByRole('heading', { name: zh.webmasterData.title });
 
-    const card = cardOf(zh.webmasterData.sources.baidu_ziyuan_ai);
+    const row = screen.getByTestId('source-row-baidu_ziyuan_ai');
     await user.click(
-      within(card).getByRole('button', {
+      within(row).getByRole('button', {
         name: cjkName(zh.webmasterData.sourceCards.configure),
       }),
     );
@@ -473,7 +462,7 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
     expect(screen.getByLabelText(zh.webmasterData.sourceCards.siteUrl)).toBeInTheDocument();
   });
 
-  it('新建项目没有源行时，粘贴弹窗仍能选到全部支持 paste_parse 的一期源', async () => {
+  it('新建项目没有源行时，粘贴弹窗只给三个主平台的数据项', async () => {
     const user = userEvent.setup();
     stubBoard(makeBoard({ sources: [], metrics: [], ai_overviews: [], native_extras: [], opportunities: [], self_index_summary: null, traffic_split: [] }));
     renderPage();
@@ -483,9 +472,12 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('combobox'));
 
-    // 源卡片本身也在 DOM 里；下拉打开后同一个译名会多出现一次（选项）。
-    expect(screen.getAllByText(zh.webmasterData.sources.gsc).length).toBeGreaterThan(1);
-    expect(screen.getAllByText(zh.webmasterData.sources.baidu_ziyuan_ai).length).toBeGreaterThan(1);
+    // 三个主平台的数据项都在；头条 / 百度统计 / 人工填报一个都不给。
+    expect(screen.getAllByText(zh.webmasterData.sources.baidu_ziyuan_ai).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(zh.webmasterData.sources.gsc).length).toBeGreaterThan(0);
+    expect(screen.queryByText(zh.webmasterData.sources.toutiao)).toBeNull();
+    expect(screen.queryByText(zh.webmasterData.sources.baidu_tongji)).toBeNull();
+    expect(screen.queryByText(zh.webmasterData.sources.manual)).toBeNull();
   });
 
   it('陈旧判定用 search_board.as_of，不取系统今天（同一次会话可复算）', async () => {
@@ -498,8 +490,8 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
     renderPage();
     await screen.findByRole('heading', { name: zh.webmasterData.title });
 
-    const card = cardOf(zh.webmasterData.sources.baidu_ziyuan);
-    expect(within(card).queryByText(zh.webmasterData.staleTitle)).toBeNull();
+    const row = screen.getByTestId('source-row-baidu_ziyuan');
+    expect(within(row).queryByText(zh.webmasterData.staleTitle)).toBeNull();
   });
 
   it('auth_mode 为 none 的源在配置侧滑里看不到 OAuth 那一档（DR-93：不置灰，根本不渲染）', async () => {
@@ -508,9 +500,9 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
     renderPage();
     await waitLoaded();
 
-    const card = cardOf(zh.webmasterData.sources.baidu_ziyuan_ai);
+    const row = screen.getByTestId('source-row-baidu_ziyuan_ai');
     await user.click(
-      within(card).getByRole('button', {
+      within(row).getByRole('button', {
         name: cjkName(zh.webmasterData.sourceCards.configure),
       }),
     );
@@ -532,7 +524,7 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
     await waitLoaded();
 
     await user.click(
-      within(cardOf(zh.webmasterData.sources.gsc)).getByRole('button', {
+      within(screen.getByTestId('source-row-gsc')).getByRole('button', {
         name: cjkName(zh.webmasterData.sourceCards.configure),
       }),
     );
@@ -554,7 +546,7 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
     await waitLoaded();
 
     await user.click(
-      within(cardOf(zh.webmasterData.sources.bing_wmt)).getByRole('button', {
+      within(screen.getByTestId('source-row-bing_wmt')).getByRole('button', {
         name: cjkName(zh.webmasterData.sourceCards.configure),
       }),
     );
@@ -570,7 +562,7 @@ describe('WebmasterDataPage · 数据源三分组（走查 2 / 3）', () => {
   });
 });
 
-describe('WebmasterDataPage · 常驻说明与自动采集状态卡（走查 4 / 21）', () => {
+describe('WebmasterDataPage · 常驻说明（走查 4）', () => {
   beforeEach(() => mockInvoke.reset());
 
   it('tauri：保留 OAuth 未接入的 live 说明与 metricNote，页面不出现演示提示', async () => {
@@ -596,79 +588,6 @@ describe('WebmasterDataPage · 常驻说明与自动采集状态卡（走查 4 /
     );
     expectPersistent(zh.webmasterData.metricNote);
     expectPersistent(zh.webmasterData.trademarkNote);
-  });
-
-  it('状态卡给出最近运行 / 覆盖引擎数 / 覆盖 query 数，并常驻"没有 CTR 曲线"那句', async () => {
-    stubBoard();
-    renderPage();
-    await waitLoaded();
-
-    const card = cardOf(zh.webmasterData.stats.title);
-    expect(within(card).getByText(filled(zh.webmasterData.stats.engineCount, { total: 3 }))).toBeInTheDocument();
-    expect(within(card).getByText(filled(zh.webmasterData.stats.queryCount, { total: 12 }))).toBeInTheDocument();
-    expect(within(card).getByText(dateTimeText('2026-10-12T02:18:00Z'))).toBeInTheDocument();
-    expect(within(card).getByText(filled(zh.webmasterData.selfIndex.rounds, { total: 4 }))).toBeInTheDocument();
-    expect(within(card).getByText(filled(zh.webmasterData.selfIndex.retention, { days: SELF_INDEX_RETENTION_DAYS }))).toBeInTheDocument();
-    // DR-118 末条：自有索引没有点击 ⇒ 这句必须常驻，界面上不许出现 CTR 曲线
-    expect(within(card).getByText(zh.webmasterData.selfIndex.noCtr)).toBeInTheDocument();
-    expect(card.querySelector('canvas, .echarts-for-react')).toBeNull();
-    // L2 令牌状态：一期里三个 oauth 源（GSC / Bing / 百度统计）各报一次凭据态
-    expect(within(card).getAllByText(zh.site.credentialsStates.missing)).toHaveLength(3);
-  });
-
-  it('self_index_summary 为 null 时是空态，不抛错', async () => {
-    stubBoard(makeBoard({ self_index_summary: null }));
-    renderPage();
-    await waitLoaded();
-
-    const card = cardOf(zh.webmasterData.stats.title);
-    expect(within(card).getByText(zh.webmasterData.stats.neverRun)).toBeInTheDocument();
-  });
-});
-
-describe('WebmasterDataPage · 接入建议条（走查 5 / DR-111）', () => {
-  beforeEach(() => mockInvoke.reset());
-
-  it('已接入的源不再出现在建议里：只建议未接入的头条（17%），不重复建议百度 / GSC', async () => {
-    stubBoard(
-      makeBoard({
-        sources: [makeSource('baidu_ziyuan'), makeSource('gsc')],
-      }),
-    );
-    renderPage();
-    await waitLoaded();
-
-    const text = cardOf(zh.webmasterData.onboarding.title).textContent ?? '';
-
-    expect(text).toContain('17%');
-    expect(text).toContain(zh.webmasterData.sources.toutiao);
-    expect(text).not.toContain(zh.webmasterData.sources.baidu_ziyuan);
-    expect(text).not.toContain(zh.webmasterData.sources.gsc);
-    expect(text).not.toContain('62%');
-    expect(text).not.toContain('21%');
-    expect(text).not.toContain(zh.webmasterData.onboarding.empty);
-  });
-
-  it('分布里的源已全部接入 ⇒ 显示 allConnected，不再建议任何平台', async () => {
-    stubBoard();
-    renderPage();
-    await waitLoaded();
-
-    const card = cardOf(zh.webmasterData.onboarding.title);
-    expect(within(card).getByText(zh.webmasterData.onboarding.allConnected)).toBeInTheDocument();
-    expect(card.textContent ?? '').not.toMatch(/\d+%/);
-  });
-
-  it('没有流量分布 ⇒ 空态，且绝不退化成一份通用推荐（DR-111 的硬裁定）', async () => {
-    stubBoard(makeBoard({ traffic_split: [] }));
-    renderPage();
-    await waitLoaded();
-
-    const card = cardOf(zh.webmasterData.onboarding.title);
-
-    expect(within(card).getByText(zh.webmasterData.onboarding.empty)).toBeInTheDocument();
-    // 一个占比都不许出现：内置推荐最典型的形状就是写死的"62% 百度"这类数字。
-    expect(card.textContent ?? '').not.toMatch(/\d+%/);
   });
 });
 
@@ -708,7 +627,7 @@ describe('WebmasterDataPage · 跨平台汇总（走查 10 / 11 / 12 / 13）', (
     expect(after.filter((checkbox) => checkbox.checked)).toHaveLength(1);
   });
 
-  it('区间收敛到最早的 data_through 并点名受限源；旗标含陈旧 / 采样 / 站内分析被排除', async () => {
+  it('区间收敛到最早的 data_through 并点名受限源；采样旗标保留，陈旧 / 站内分析旗标不再出现', async () => {
     stubBoard();
     renderPage();
     await waitLoaded();
@@ -718,14 +637,9 @@ describe('WebmasterDataPage · 跨平台汇总（走查 10 / 11 / 12 / 13）', (
       within(card).getByText(
         filled(zh.webmasterData.aggregate.windowLimited, {
           start: PERIOD_START,
-          end: THROUGH_TOUTIAO,
-          source: zh.webmasterData.sources.toutiao,
+          end: THROUGH_GSC,
+          source: zh.webmasterData.sources.gsc,
         }),
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(card).getByText(
-        filled(zh.webmasterData.staleWarning, { through: THROUGH_TOUTIAO, days: 40 }),
       ),
     ).toBeInTheDocument();
     expect(
@@ -733,8 +647,8 @@ describe('WebmasterDataPage · 跨平台汇总（走查 10 / 11 / 12 / 13）', (
         filled(zh.webmasterData.sampledWarning, { source: zh.webmasterData.sources.gsc }),
       ),
     ).toBeInTheDocument();
-    expect(within(card).getByText(zh.webmasterData.aggregate.excludedAnalytics)).toBeInTheDocument();
-    expect(within(card).getByText(zh.webmasterData.completenessNotes.partial)).toBeInTheDocument();
+    expect(within(card).queryByText(zh.webmasterData.aggregate.excludedAnalytics)).toBeNull();
+    expect(within(card).queryByText(zh.webmasterData.staleTitle)).toBeNull();
   });
 
   it('参与源清单可展开，每行给出平台 / 数据截至 / 完整性', async () => {
@@ -759,9 +673,9 @@ describe('WebmasterDataPage · 跨平台汇总（走查 10 / 11 / 12 / 13）', (
     expect(
       within(card).getByText(
         filled(zh.webmasterData.aggregate.participatingLine, {
-          source: zh.webmasterData.sources.toutiao,
-          through: THROUGH_TOUTIAO,
-          completeness: zh.webmasterData.completeness.partial,
+          source: zh.webmasterData.sources.bing_wmt,
+          through: THROUGH_BAIDU,
+          completeness: zh.webmasterData.completeness.full,
         }),
       ),
     ).toBeInTheDocument();
@@ -773,13 +687,13 @@ describe('WebmasterDataPage · 跨平台汇总（走查 10 / 11 / 12 / 13）', (
     renderPage();
     await waitLoaded();
 
-    await user.click(screen.getByRole('checkbox', { name: zh.webmasterData.sources.toutiao }));
+    await user.click(screen.getByRole('checkbox', { name: zh.webmasterData.sources.bing_wmt }));
 
     const card = cardOf(zh.webmasterData.aggregate.title);
     await waitFor(() => expect(within(card).getByText('1,500')).toBeInTheDocument());
     expect(within(card).getByText('60')).toBeInTheDocument();
     expect(within(card).getByText('4%')).toBeInTheDocument();
-    // 交集变了 ⇒ 受限方从头条换成 GSC
+    // 交集仍由 GSC 限制；取消 Bing 只影响合计与参与源。
     expect(
       within(card).getByText(
         filled(zh.webmasterData.aggregate.windowLimited, {
@@ -790,9 +704,9 @@ describe('WebmasterDataPage · 跨平台汇总（走查 10 / 11 / 12 / 13）', (
       ),
     ).toBeInTheDocument();
     expect(
-      within(card).queryByText(filled(zh.webmasterData.staleWarning, { through: THROUGH_TOUTIAO, days: 40 })),
-      '陈旧旗标应随取消勾选一起消失',
-    ).toBeNull();
+      within(card).queryByText(filled(zh.webmasterData.sampledWarning, { source: zh.webmasterData.sources.gsc })),
+      'GSC 仍在合计里，采样旗标应保留',
+    ).not.toBeNull();
     expectPersistent(zh.webmasterData.filters.recomputeHint);
   });
 
@@ -1151,7 +1065,7 @@ describe('WebmasterDataPage · 降级与双语（走查 17 / 18）', () => {
     expect(await screen.findByRole('heading', { name: en.webmasterData.title })).toBeInTheDocument();
     expect(screen.getByText(en.webmasterData.aggregate.title)).toBeInTheDocument();
     expect(screen.getByText(en.webmasterData.reconcile.title)).toBeInTheDocument();
-    expect(screen.getByText(en.webmasterData.groups.webmaster_global)).toBeInTheDocument();
+    expect(screen.getByText(en.webmasterData.platforms.google.name)).toBeInTheDocument();
     // 🔴 用 `aggregate.ctr` 而不是 `aggregate.impressions`：en 侧后者与表头
     // `metrics.columns.impressions` 逐字同为 'Impressions'，`getByText` 会撞成两个命中。
     expect(screen.getByText(en.webmasterData.aggregate.ctr)).toBeInTheDocument();
@@ -1245,7 +1159,7 @@ describe('WebmasterDataPage · 百度站长系统 Chrome 取数（路径 C）', 
     await waitLoaded();
 
     await user.click(
-      within(cardOf(zh.webmasterData.sources[kind])).getByRole('button', {
+      within(screen.getByTestId(`source-row-${kind}`)).getByRole('button', {
         name: cjkName(zh.webmasterData.sourceCards.configure),
       }),
     );

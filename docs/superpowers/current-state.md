@@ -26,6 +26,20 @@
 > 成功后自动切回评审并筛「待审核」。命令面 121 条、Rust、写路径与 demo 边界均不变。
 > 规格：`docs/superpowers/specs/2026-12-02-article-studio-layout-redesign.md`。
 
+> **2026-11-20 关键词生成修复（无命令变更）**：`keyword_generate` 的 Prompt 与系统消息补齐
+> 5 类关键词的中文标签 + 7 类意图词表；模型把 `kind` 回填成「长尾词」这类中文标签时按标签落库，
+> 不再让**整批**响应以 `llm/deserialize` 失败；`intent` 认不出时按 `kind` 给确定性默认，
+> 不再整条丢弃（旧实现会让「生成关键词」稳定返回 0 条）。桌面端空结果改显示
+> `library.keyword.generatedNoneLive`，demo 仍显示「预置语料池…」。
+
+> **2026-11-20 题库生成行业修正（无命令变更）**：`GenerateOptions` 删除 `industry` 字段，
+> 行业唯一取自 `project.industry`。根因是前端 `GeneratePanel` 在项目档案尚未加载时用
+> `useState('b2b_manufacturing')` 锁死默认行业，后端又直接信任 `options.industry` 选模板；
+> 本地生活项目因此每轮都混入 B2B 制造问法。同时 `templates_for` 改为**行业模板优先、
+> 通用模板只补该行业缺失的意图**（`other` 全部回落通用），并把竞品同框模板里的
+> 「交期 / 备件 / 原厂 / 小试 / 选型计算」等制造措辞改为服务/交付中立问法。
+> 前端「行业模板」单选删除，改为只读展示「行业：{{行业}}（自动跟随项目档案）」。
+
 ## 1. 当前命令面（2026-11-20 核对）
 
 | 项 | 数量 | 真值源 |
@@ -271,11 +285,12 @@
 - 新增 6 条：`search_board` / `search_source_upsert` / `search_source_remove` / `search_source_test` / `search_metric_import_csv` / `search_opportunity_update`；实现在 `demo/handlers/search.ts` + `search-import.ts`（拆两个文件守 400 行）。
 - Rust 侧**一条未加**（`generate_handler![]` 仍 **40** 条）⇒ 桌面端点进这一页报 `ipc/unknown_command`，**不屏蔽**（规则 8）。差异台账 §4h E-67…E-72（E-72 = xlsx 的 TS `fflate` / Rust `calamine` 双解析器）。
 - 调研结论：“**最该接的那批源全都没有 API**”（百度《AI 流量分析》灰度且无字段文档、GSC 生成式 AI 报告只有曝光且 UI-only、Bing AI Performance 同样无 API、头条 / 搜狗 / 360 只有推送 API），所以裁定 **导入 / 填报先行、OAuth 三家全做但排在后面**（DR-90 / DR-93）。
+- **2026-12-02 展示层修订（平台优先）**：数据源区只展示 **Google / Bing / 百度** 三张平台卡；百度的《AI 流量分析》与「索引量 / 流量与关键词」是百度卡内的两个数据项；头条 / 百度统计 / 人工填报直接隐藏，「该接哪几个平台」与「自动采集」两张卡删除。demo 种子只保留 `baidu_ziyuan_ai` / `baidu_ziyuan` / `gsc` / `bing_wmt` 四个源，汇总按剩余源重算（传统面 17,800 / 592）。命令面、`search-compose.ts` 的三层口径与机会清单不变。设计见 `2026-12-02-webmaster-platform-first-layout-design.md`，差异台账 E-84。
 
 **归一、机会与分布**
 - **归一 / 求和 / 重算 / 筛选 / 区间收敛在前端 `api/search-compose.ts` 真做**（DR-99，demo 与桌面端将来共用同一份纯函数）。
 - **机会清单是静态 6 条**（DR-100 的判定是 `geo-domain` 纯函数，demo 不算，规则 9）⇒ 这一页“**汇总数字真变、机会清单不变**”的不对称是刻意的；演示提示已按 2026-11-19 产品裁定全部移除。
-- 接入建议（DR-111）的分布数字走 `search_board` 的 `traffic_split`（demo 是只读种子表，真后端由 `analytics` 组的**来源分析**算出）；**没有分布就显示空态，绝不端一份内置的市场份额推荐**。
+- 接入建议（DR-111）的分布数字原本走 `search_board` 的 `traffic_split`；2026-12-02 起页面不再展示「该接哪几个平台」卡，demo 的 `traffic_split` 回空数组（契约字段保留，真后端仍可由 `analytics` 组的**来源分析**算出）。
 - **四条会被反复踩的口径**（产品负责人 2026-10-12 裁定后的版本）：
   1. 二级项叫**「站长数据」**（en `Webmaster Data`），排在**解析与核查之后、诊断与归因之前**（DR-91）。
   2. **分层归一**（DR-95，反转了 10-11 草案那条“不做跨源归一”）：A 类可加（曝光 / 点击 / AI 引用，跨平台是**不相交事件集合**所以能求和）；B 类**只能重算不能平均**（百度 AI 点击率的分母是**引用量**、搜狗是**查询量**、GSC 是 impressions，三个不同分母的比率取平均没有任何解释）；C 类平台独有单独展示并**标注平台**（Bing `Grounding Queries` / 百度引用页面量 / 百度统计会话数）。

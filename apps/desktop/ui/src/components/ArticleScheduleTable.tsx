@@ -171,13 +171,13 @@ export default function ArticleScheduleTable({
   return (
     <div data-testid="article-schedule-table">
       <Table<ArticleSchedule>
-        size="small"
+        size="middle"
         rowKey="id"
         loading={loading}
         columns={columns}
         dataSource={rows}
-        scroll={{ x: 1080 }}
-        pagination={false}
+        scroll={{ x: 980 }}
+        pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
         locale={{ emptyText: t('article.schedules.empty') }}
       />
     </div>

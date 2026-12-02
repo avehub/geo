@@ -29,9 +29,10 @@ const article = {
 
   /** 三个工作区（DR-86）。 */
   tabs: {
-    directions: '方向与策略',
+    review: '文章评审',
+    schedules: '生成排期',
     templates: '提示词模板',
-    pipeline: '排期与文章',
+    directions: '方向与策略',
   },
 
   /** 提示词槽位标签（`enumLabel(t, 'article.slots', slot)`），键名 == `ARTICLE_SLOT_VALUES`。 */
@@ -181,6 +182,7 @@ const article = {
   // -------------------------------------------------------------------------
   schedules: {
     title: '生成排期',
+    hint: '排期按频率把模板变成待审稿件；停用后不再计算下次运行时间，但仍可手动「立即运行」。',
     /** 🔴 常驻（DR-85）：demo 没有定时器，到点不会自动出稿。 */
     demoBody:
       '演示模式不跑真实定时任务：「下次运行」只是按频率与时间算出来的显示值，到点不会自动产出。要立刻看到效果请点「立即运行」。',
@@ -219,6 +221,8 @@ const article = {
   review: {
     title: '文章评审队列',
     hint: '生成物一律先进人工评审：只有「已通过」的文章才进导出物，待审与打回的稿子都不会被当成可交付内容。',
+    summary:
+      '共 {{total}} 篇 · 待审核 {{pending}} 篇 · 已通过 {{approved}} 篇 · 已打回 {{rejected}} 篇',
     empty: '还没有文章。去「提示词模板」点「立即生成」，或在排期上点「立即运行」。',
     filterAria: '按审核状态筛选',
     filterAll: '全部状态',

@@ -22,6 +22,8 @@
   （改站点通道、补丁下发 / 撤回 / 回滚前必读；先看 §2 调研与 §3 裁定）。
 - 知识库 / Article Studio：`docs/superpowers/specs/2026-10-10-kb-redesign-and-article-studio-design.md`
   （改知识库卡片、修订留痕、文章管理前必读；市场调研见同目录 `2026-10-10-kb-and-article-studio-ux-survey.md`）。
+- 文章管理布局：`docs/superpowers/specs/2026-12-02-article-studio-layout-redesign.md`
+  （改文章管理页 Tab、评审默认路径、运行后排期落点前必读；四 Tab 整行内容，命令面不变）。
 - **生成依据（实体卡 / 知识库 → AI 生成上下文）**：
   `docs/superpowers/specs/2026-11-19-generation-grounding-design.md`
   （改关键词 / FAQ / 知识库 / Prompt 题库 / 文章生成的模型上下文前必读；

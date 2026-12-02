@@ -133,6 +133,12 @@
 ③ **排期与文章**：排期表（开关 / 频率 / 时间 / 绑定 / 下次运行 / 立即运行）+ 文章评审队列
 （状态筛选、预览 Drawer、批量通过、导出 Markdown 复用 `LibraryExportModal`）。
 
+> **2026-12-02 改版（布局）**：产品负责人反馈三栏竖排拥挤、表格在 300px 栏里横向滚动不符合
+> 操作习惯。落地把 ③ 拆成「文章评审」与「生成排期」两个 Tab，Tab 顺序改为
+> 文章评审（默认）→ 生成排期 → 提示词模板 → 方向与策略，每个工作区独占整行宽度。
+> 命令、DTO、写路径与 demo 边界均不变；详见
+> `2026-12-02-article-studio-layout-redesign.md`。
+
 ### DR-87 · 命令面（10 条，🔴 全 demo 独有）
 `article_direction_list` / `article_direction_add` / `article_direction_generate` /
 `article_template_list` / `article_template_save` / `article_template_delete` /

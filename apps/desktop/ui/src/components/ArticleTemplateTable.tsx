@@ -142,13 +142,13 @@ export default function ArticleTemplateTable({
   return (
     <div data-testid="article-template-table">
       <Table<ArticleTemplate>
-        size="small"
+        size="middle"
         rowKey="id"
         loading={loading}
         columns={columns}
         dataSource={rows}
-        scroll={{ x: 1120 }}
-        pagination={{ pageSize: 10, showSizeChanger: false }}
+        scroll={{ x: 1080 }}
+        pagination={{ pageSize: 10, showSizeChanger: false, hideOnSinglePage: true }}
         locale={{ emptyText: t('article.templates.empty') }}
       />
     </div>

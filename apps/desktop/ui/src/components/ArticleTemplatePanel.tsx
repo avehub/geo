@@ -1,5 +1,5 @@
 import { PlusOutlined } from '@ant-design/icons';
-import { Button, Space, Typography } from 'antd';
+import { Button, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import type { ArticleTemplate } from '../api/types';
@@ -43,15 +43,23 @@ export default function ArticleTemplatePanel({
   const { t } = useTranslation();
 
   return (
-    <>
-      <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-        {t('article.templates.hint')}
-      </Typography.Paragraph>
-      <Space wrap size={8} style={{ marginBottom: 12 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: 0, maxWidth: 760 }}>
+          {t('article.templates.hint')}
+        </Typography.Paragraph>
         <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>
           {t('article.templates.create')}
         </Button>
-      </Space>
+      </div>
       <ArticleTemplateTable
         rows={rows}
         loading={loading}
@@ -61,6 +69,6 @@ export default function ArticleTemplatePanel({
         onRunNow={onRunNow}
         onDelete={onDelete}
       />
-    </>
+    </div>
   );
 }

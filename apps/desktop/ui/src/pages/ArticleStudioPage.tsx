@@ -22,12 +22,17 @@ import ArticleDirectionModal, {
   type ArticleDirectionFormValues,
 } from '../components/ArticleDirectionModal';
 import ArticleDirectionPanel from '../components/ArticleDirectionPanel';
-import ArticlePipelinePanel from '../components/ArticlePipelinePanel';
 import ArticlePreviewDrawer from '../components/ArticlePreviewDrawer';
-import type { ArticleStatusFilter } from '../components/ArticleReviewToolbar';
+import ArticleReviewPanel, {
+  type ArticleStatusFilter,
+} from '../components/ArticleReviewPanel';
 import ArticleScheduleModal from '../components/ArticleScheduleModal';
+import ArticleSchedulePanel from '../components/ArticleSchedulePanel';
 import ArticleTemplateDrawer from '../components/ArticleTemplateDrawer';
 import ArticleTemplatePanel from '../components/ArticleTemplatePanel';
+import ArticleWorkspaceTabs, {
+  type ArticleTab,
+} from '../components/ArticleWorkspaceTabs';
 import LibraryExportModal from '../components/LibraryExportModal';
 import PageHeader from '../components/ui/PageHeader';
 import SectionCard from '../components/ui/SectionCard';
@@ -44,28 +49,25 @@ type RunTarget = Parameters<typeof api.articleScheduleRun>[1];
 const NO_COMPETITORS: Competitor[] = [];
 
 /**
- * M6 文章管理 Article Studio（spec `2026-10-10-kb-redesign-and-article-studio-design.md` · DR-83 … DR-89）。
+ * M6 文章管理 Article Studio（spec `2026-10-10-kb-redesign-and-article-studio-design.md` DR-83…89；
+ * 布局改版见 `2026-12-02-article-studio-layout-redesign.md`）。
  *
- * # 三个工作区（DR-86）= 一条链，各自一个面板组件
- * ① 方向与策略（写什么、写给谁）→ ② 提示词模板（怎么问模型）→ ③ 排期与文章（什么时候问、
- * 问出来的东西谁审）。本页只做**接线**：取数、写路径、以及五张浮层（新增方向 / 模板抽屉 /
- * 排期弹窗 / 文章预览 / 导出）的开关；界面形态与各自的常驻说明写在面板组件自己的头注释里。
+ * # 四个工作区以 Tab 呈现（2026-12-02）
+ * 文章评审（默认）→ 生成排期 → 提示词模板 → 方向与策略；每个 Tab 独占整行宽度。
+ * 生产链仍是「方向 → 模板 → 排期 → 评审」，但打开页面的人多半是来审稿的，所以评审放第一。
+ * 本页只做接线：取数、写路径、五张浮层的开关；界面形态写在各自面板组件的头注释里。
  *
- * # 🔴 demo 的三条边界，界面上逐条写明（DR-85 / AGENTS 规则 9、2、6）
- * - **不调模型**：「AI 生成方向」与两处「立即运行 / 立即生成」都从预置语料池按标题去重取，
- *   取空时回空数组 ⇒ 提示语说"预置语料已经用完"，不假装生成成功；
- * - **没有定时器**：`schedules.demoBody` 常驻，「下次运行」只是显示值；
- * - **不做合规扫描**：生成物恒 `pending_review`，待审行挂着 `review.complianceUnchecked`，
- *   导出闸门只放「已通过」（`api/article-compose.ts`）。
+ * # 🔴 demo 的三条边界（DR-85 / AGENTS 规则 9、2、6）
+ * 不调模型（预置池取空就如实说"用完了"）、没有定时器（下次运行只是显示值）、
+ * 不做合规扫描（生成物恒 `pending_review`，待审行挂 `review.complianceUnchecked`）。
  *
- * # 🔴 两处「一条命令两件事」（DR-87 把命令面冻在 10 条）：方向**归档 / 恢复**走
- * `article_direction_add` 带 `id` 的那一支（`toggleDirection`），文章**批量通过**走
- * `article_list` 带 `review` 的那一支（`reviewMutation`）。两处都不是"顺手复用"，是命令面
- * 冻结下的唯一写法；真后端落地时应当拆开（差异台账 §4g E-64）。
+ * # 🔴 两处「一条命令两件事」（DR-87 把命令面冻在 10 条）
+ * 方向归档 / 恢复走 `article_direction_add` 带 `id` 的那一支；批量通过走 `article_list`
+ * 带 `review` 的那一支。冻结下的唯一写法，真后端应拆开（差异台账 §4g E-64）。
  *
- * # 🔴 评审队列的筛选是**服务端**的（`article_list` 收 `status`，照 `site_patch_list`）
- * 不在前端过滤：真后端接生成管线后文章数是三位数起。导出闸门与方向卡的累计产出需要**全量**，
- * 所以另有一条 `status:'all'` 的查询——筛选在「全部」时两条键相同，React Query 自动去重。
+ * # 🔴 评审筛选是服务端的（`article_list` 收 `status`）
+ * 导出闸门与方向卡累计产出需要全量，所以另有一条 `status:'all'` 查询；「全部」档两条键相同，
+ * React Query 自动去重。运行排期 / 模板成功后切回评审并筛「待审核」，让产出立刻可见。
  */
 export default function ArticleStudioPage() {
   const { id: projectId = '' } = useParams();
@@ -73,6 +75,7 @@ export default function ArticleStudioPage() {
   const { message, modal } = App.useApp();
   const { t } = useTranslation();
 
+  const [activeTab, setActiveTab] = useState<ArticleTab>('review');
   const [statusFilter, setStatusFilter] = useState<ArticleStatusFilter>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [directionModalOpen, setDirectionModalOpen] = useState(false);
@@ -129,6 +132,22 @@ export default function ArticleStudioPage() {
   const templateNameOf = useMemo(() => templateNameLookup(templates), [templates]);
   const templateCounts = useMemo(() => countByDirection(templates), [templates]);
   const articleCounts = useMemo(() => countByDirection(allArticles), [allArticles]);
+  const reviewCounts = useMemo(
+    () => ({
+      total: allArticles.length,
+      pending: allArticles.filter((row) => row.status === 'pending_review').length,
+      approved: allArticles.filter((row) => row.status === 'approved').length,
+      rejected: allArticles.filter((row) => row.status === 'rejected').length,
+    }),
+    [allArticles],
+  );
+
+  /** 运行成功后把用户带到产出处：切回评审并筛「待审核」，不用再自己找那一篇。 */
+  function showCreatedDrafts() {
+    setActiveTab('review');
+    setStatusFilter('pending_review');
+    setSelectedIds([]);
+  }
 
   /** 写完之后重取哪一份清单：四个 key 都以 `projectId` 收尾（`['articles', …]` 连带所有筛选档）。 */
   const refresh = (key: string) => {
@@ -213,6 +232,7 @@ export default function ArticleStudioPage() {
         message.success(t('article.templates.generated', { total: created.length }));
       }
       refresh('articles');
+      if (created.length > 0) showCreatedDrafts();
     },
     onError: (error) => message.error(describeIpcError(error, t)),
     onSettled: () => setRunBusyId(null),
@@ -290,92 +310,112 @@ export default function ArticleStudioPage() {
     );
   }
 
-  const directionPane = (
-    <ArticleDirectionPanel
-      rows={directions}
-      loading={directionQuery.isLoading}
-      templateCounts={templateCounts}
-      articleCounts={articleCounts}
-      busyId={directionBusyId}
-      generating={directionGenerateMutation.isPending}
-      onAdd={() => setDirectionModalOpen(true)}
-      onGenerate={() => directionGenerateMutation.mutate()}
-      onToggleStatus={toggleDirection}
-    />
+  const reviewPane = (
+    <SectionCard bodyStyle={{ padding: 20 }}>
+      <ArticleReviewPanel
+        rows={queue}
+        loading={queueQuery.isLoading}
+        counts={reviewCounts}
+        statusFilter={statusFilter}
+        onStatusFilterChange={(next) => {
+          setStatusFilter(next);
+          // 换筛选就清空勾选：留着"看不见的那些行"的勾选，批量通过会动到用户没在看的稿子。
+          setSelectedIds([]);
+        }}
+        selectedIds={selectedIds}
+        onSelectIds={setSelectedIds}
+        directionTitleOf={directionTitleOf}
+        templateNameOf={templateNameOf}
+        approving={reviewMutation.isPending && reviewMutation.variables?.status === 'approved'}
+        rejecting={reviewMutation.isPending && reviewMutation.variables?.status === 'rejected'}
+        exportDisabled={markdown === null}
+        onApprove={() => reviewMutation.mutate({ ids: selectedIds, status: 'approved' })}
+        onReject={() => reviewMutation.mutate({ ids: selectedIds, status: 'rejected' })}
+        onExport={() => setExportOpen(true)}
+        onPreview={setPreview}
+      />
+    </SectionCard>
+  );
+
+  const schedulePane = (
+    <SectionCard bodyStyle={{ padding: 20 }}>
+      <ArticleSchedulePanel
+        rows={schedules}
+        loading={scheduleQuery.isLoading}
+        templateNameOf={templateNameOf}
+        runBusyId={runBusyId}
+        onCreate={() => {
+          setEditingSchedule(null);
+          setScheduleModalOpen(true);
+        }}
+        onEdit={(row) => {
+          setEditingSchedule(row);
+          setScheduleModalOpen(true);
+        }}
+        onToggle={toggleSchedule}
+        onRunNow={(row) => runMutation.mutate({ scheduleId: row.id })}
+      />
+    </SectionCard>
   );
 
   const templatePane = (
-    <ArticleTemplatePanel
-      rows={templates}
-      loading={templateQuery.isLoading}
-      directionTitleOf={directionTitleOf}
-      runBusyId={runBusyId}
-      onCreate={() => {
-        setEditingTemplate(null);
-        setTemplateDrawerOpen(true);
-      }}
-      onEdit={(row) => {
-        setEditingTemplate(row);
-        setTemplateDrawerOpen(true);
-      }}
-      onRunNow={(row) => runMutation.mutate({ templateId: row.id })}
-      onDelete={confirmDeleteTemplate}
-    />
+    <SectionCard bodyStyle={{ padding: 20 }}>
+      <ArticleTemplatePanel
+        rows={templates}
+        loading={templateQuery.isLoading}
+        directionTitleOf={directionTitleOf}
+        runBusyId={runBusyId}
+        onCreate={() => {
+          setEditingTemplate(null);
+          setTemplateDrawerOpen(true);
+        }}
+        onEdit={(row) => {
+          setEditingTemplate(row);
+          setTemplateDrawerOpen(true);
+        }}
+        onRunNow={(row) => runMutation.mutate({ templateId: row.id })}
+        onDelete={confirmDeleteTemplate}
+      />
+    </SectionCard>
   );
 
-  const pipelinePane = (
-    <ArticlePipelinePanel
-      schedules={schedules}
-      schedulesLoading={scheduleQuery.isLoading}
-      queue={queue}
-      queueLoading={queueQuery.isLoading}
-      directionTitleOf={directionTitleOf}
-      templateNameOf={templateNameOf}
-      runBusyId={runBusyId}
-      statusFilter={statusFilter}
-      onStatusFilterChange={(next) => {
-        setStatusFilter(next);
-        // 换筛选就清空勾选：留着"看不见的那些行"的勾选，批量通过会动到用户没在看的稿子。
-        setSelectedIds([]);
-      }}
-      selectedIds={selectedIds}
-      onSelectIds={setSelectedIds}
-      approving={reviewMutation.isPending && reviewMutation.variables?.status === 'approved'}
-      rejecting={reviewMutation.isPending && reviewMutation.variables?.status === 'rejected'}
-      exportDisabled={markdown === null}
-      onCreateSchedule={() => {
-        setEditingSchedule(null);
-        setScheduleModalOpen(true);
-      }}
-      onEditSchedule={(row) => {
-        setEditingSchedule(row);
-        setScheduleModalOpen(true);
-      }}
-      onToggleSchedule={toggleSchedule}
-      onRunSchedule={(row) => runMutation.mutate({ scheduleId: row.id })}
-      onApprove={() => reviewMutation.mutate({ ids: selectedIds, status: 'approved' })}
-      onReject={() => reviewMutation.mutate({ ids: selectedIds, status: 'rejected' })}
-      onExport={() => setExportOpen(true)}
-      onPreview={setPreview}
-    />
+  const directionPane = (
+    <SectionCard bodyStyle={{ padding: 20 }}>
+      <ArticleDirectionPanel
+        rows={directions}
+        loading={directionQuery.isLoading}
+        templateCounts={templateCounts}
+        articleCounts={articleCounts}
+        busyId={directionBusyId}
+        generating={directionGenerateMutation.isPending}
+        onAdd={() => setDirectionModalOpen(true)}
+        onGenerate={() => directionGenerateMutation.mutate()}
+        onToggleStatus={toggleDirection}
+      />
+    </SectionCard>
   );
 
   return (
     <div>
       <PageHeader title={t('article.title')} description={t('article.lead')} />
-      {/* 三栏工作台（2026-11-02 产品裁定）：方向 → 模板 → 排期/评审同屏。
-          窄窗（<1200）自动折行成两栏/一栏；每栏内部仍是原来的面板，写路径不变。 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
-        <div style={{ flex: '0 0 260px', minWidth: 240 }}>
-          <SectionCard title={t('article.tabs.directions')}>{directionPane}</SectionCard>
-        </div>
-        <div style={{ flex: '1 1 400px', minWidth: 320 }}>
-          <SectionCard title={t('article.tabs.templates')}>{templatePane}</SectionCard>
-        </div>
-        <div style={{ flex: '0 0 300px', minWidth: 280 }}>
-          <SectionCard title={t('article.tabs.pipeline')}>{pipelinePane}</SectionCard>
-        </div>
-      </div>
+      {/* 四个工作区（2026-12-02 重排版）：每个 Tab 独占整行宽度，默认落在「文章评审」。
+          旧版三栏竖排把四张宽表塞进 260 / 400 / 300px 的列里，评审队列只剩标题与操作两列。 */}
+      <ArticleWorkspaceTabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        counts={{
+          review: allArticles.length,
+          schedules: schedules.length,
+          templates: templates.length,
+          directions: directions.length,
+        }}
+        panes={{
+          review: reviewPane,
+          schedules: schedulePane,
+          templates: templatePane,
+          directions: directionPane,
+        }}
+      />
 
       {directionModalOpen ? (
         <ArticleDirectionModal

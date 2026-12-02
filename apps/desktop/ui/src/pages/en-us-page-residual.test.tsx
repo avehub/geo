@@ -820,11 +820,11 @@ describe('常驻守卫（第 9 条）· 每个页面/分段在 en-US 下整页�
    *
    * 位置照 DR-83 的导航顺序（行动中心之后、站点接入之前）。
    *
-   * 🔴 这一页的 chrome 是**三个 Tab 名 + 排期表列头 + 评审队列按钮**，数据面是**文章正文**
+   * 🔴 这一页的 chrome 是**四个 Tab 名 + 排期表列头 + 评审队列按钮**，数据面是**文章正文**
    * （多行 Markdown 语料，与 FAQ 答案 / 知识条目正文同性质）⇒ `seed/articles.ts` 必须进
    * `DATA_STRINGS`（上面那个模块清单），否则正文里的中文会整页假红。
    * Tabs 默认只挂载活动面板，所以排期表的 chrome（频率枚举标签 `article.freqs`，动态 key、
-   * 字面量扫描看不见）要**先切到第三个 Tab** 才扫得到。
+   * 字面量扫描看不见）要**先切到「Schedules」**才扫得到；评审态标签在默认的评审 Tab 上。
    */
   it('ArticleStudioPage：Tab 名/演示提示/排期与评审 chrome 全英文，中文只来自文章语料', async () => {
     renderAtRoute(
@@ -842,10 +842,11 @@ describe('常驻守卫（第 9 条）· 每个页面/分段在 en-US 下整页�
     expect(screen.getAllByText('Prompt templates').length).toBeGreaterThan(0);
 
     const user = userEvent.setup();
-    await user.click(screen.getByText('Schedule and articles'));
-    // 排期表与评审队列都挂在第三个 Tab 上：频率标签（动态 key）+ 评审态标签（动态 key）。
-    expect(screen.getAllByText('Daily').length).toBeGreaterThan(0);
+    // 评审态标签（动态 key）在默认的 Article review Tab 上。
     expect(screen.getAllByText('Pending review').length).toBeGreaterThan(0);
+    await user.click(screen.getByText('Schedules'));
+    // 排期表的频率标签（动态 key）只在切到 Schedules 后才挂载。
+    expect(screen.getAllByText('Daily').length).toBeGreaterThan(0);
 
     expect(unexplainedCjkText(), MESSAGE).toEqual([]);
   });

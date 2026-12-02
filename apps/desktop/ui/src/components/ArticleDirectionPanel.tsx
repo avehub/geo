@@ -45,18 +45,28 @@ export default function ArticleDirectionPanel({
   const { t } = useTranslation();
 
   return (
-    <>
-      <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-        {t('article.directions.hint')}
-      </Typography.Paragraph>
-      <Space wrap size={8} style={{ marginBottom: 8 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
-          {t('article.directions.add')}
-        </Button>
-        <Button icon={<RobotOutlined />} loading={generating} onClick={onGenerate}>
-          {t('article.directions.generate')}
-        </Button>
-      </Space>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 12,
+        }}
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: 0, maxWidth: 760 }}>
+          {t('article.directions.hint')}
+        </Typography.Paragraph>
+        <Space wrap size={8}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>
+            {t('article.directions.add')}
+          </Button>
+          <Button icon={<RobotOutlined />} loading={generating} onClick={onGenerate}>
+            {t('article.directions.generate')}
+          </Button>
+        </Space>
+      </div>
       <ArticleDirectionCards
         rows={rows}
         loading={loading}
@@ -65,6 +75,6 @@ export default function ArticleDirectionPanel({
         busyId={busyId}
         onToggleStatus={onToggleStatus}
       />
-    </>
+    </div>
   );
 }

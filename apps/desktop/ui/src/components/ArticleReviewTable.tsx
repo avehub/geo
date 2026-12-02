@@ -140,18 +140,27 @@ export default function ArticleReviewTable({
   return (
     <div data-testid="article-review-table">
       <Table<Article>
-        size="small"
+        size="middle"
         rowKey="id"
         loading={loading}
         columns={columns}
         dataSource={rows}
-        scroll={{ x: 1180 }}
-        pagination={false}
+        scroll={{ x: 1080 }}
+        pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
         locale={{ emptyText: t('article.review.empty') }}
         rowSelection={{
           selectedRowKeys: selectedIds,
           onChange: (keys) => onSelectIds(keys.map((key) => String(key))),
         }}
+        onRow={(row) => ({
+          style: { cursor: 'pointer' },
+          onClick: (event) => {
+            // 勾选框与行内「预览」按钮各走各的；点其余位置都当"打开这篇稿子"。
+            const target = event.target as HTMLElement;
+            if (target.closest('button, a, input, .ant-checkbox-wrapper')) return;
+            onPreview(row);
+          },
+        })}
       />
     </div>
   );

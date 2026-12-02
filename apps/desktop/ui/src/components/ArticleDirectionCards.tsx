@@ -1,4 +1,4 @@
-import { Button, Card, Col, Empty, Row, Space, Tag, Typography } from 'antd';
+import { Button, Card, Col, Empty, Row, Space, Tag, Typography, theme } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import type { ArticleDirection } from '../api/types';
@@ -22,6 +22,7 @@ export interface ArticleDirectionCardsProps {
  * # 为什么是卡片而不是表格
  * 方向是"写什么、写给谁"的**一句话主张** + 一段场景摘要，读起来是散文；表格会把摘要截断成
  * 一屏看不全的省略号（survey §4B 的「方向卡」也是这个形态）。密集表格留给模板与文章队列。
+ * 2026-12-02 起方向工作区独占整行宽度，卡片按 3 / 2 / 1 列排布，不再挤在 260px 的竖栏里。
  *
  * # 🔴 归档不是删除
  * `status: 'archived'` 只是把这张卡换成「恢复」按钮：已经挂在它下面的模板与已经生成的文章
@@ -41,6 +42,7 @@ export default function ArticleDirectionCards({
   onToggleStatus,
 }: ArticleDirectionCardsProps) {
   const { t } = useTranslation();
+  const { token } = theme.useToken();
 
   if (rows.length === 0 && !loading) {
     return <Empty description={t('article.directions.empty')} />;
@@ -50,13 +52,28 @@ export default function ArticleDirectionCards({
     <Row gutter={[12, 12]}>
       {rows.map((row) => (
         <Col key={row.id} xs={24} md={12} xl={8}>
-          <div data-testid={`article-direction-${row.id}`}>
+          <div data-testid={`article-direction-${row.id}`} style={{ height: '100%' }}>
             <Card
               size="small"
+              hoverable
               loading={loading}
-              title={<Typography.Text strong>{row.title}</Typography.Text>}
+              style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
+              styles={{
+                body: {
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  padding: 16,
+                  flex: 1,
+                },
+              }}
+              title={
+                <Typography.Text strong ellipsis={{ tooltip: row.title }}>
+                  {row.title}
+                </Typography.Text>
+              }
               extra={
-                <Space size={4}>
+                <Space size={4} wrap>
                   {row.status === 'archived' ? (
                     <Tag>{t('article.directions.statusArchived')}</Tag>
                   ) : null}
@@ -68,19 +85,30 @@ export default function ArticleDirectionCards({
             >
               <Typography.Paragraph
                 type="secondary"
-                style={{ fontSize: 12, marginBottom: 8 }}
+                style={{ fontSize: 12, lineHeight: '20px', margin: 0, flex: 1 }}
               >
                 {row.summary}
               </Typography.Paragraph>
-              <Space size={12} style={{ fontSize: 12 }}>
-                <Typography.Text type="secondary">
-                  {t('article.directions.templateCount', {
-                    total: templateCounts[row.id] ?? 0,
-                  })}
-                </Typography.Text>
-                <Typography.Text type="secondary">
-                  {t('article.directions.articleCount', { total: articleCounts[row.id] ?? 0 })}
-                </Typography.Text>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingTop: 10,
+                  borderTop: `1px solid ${token.colorBorderSecondary}`,
+                }}
+              >
+                <Space size={12} style={{ fontSize: 12 }}>
+                  <Typography.Text type="secondary">
+                    {t('article.directions.templateCount', {
+                      total: templateCounts[row.id] ?? 0,
+                    })}
+                  </Typography.Text>
+                  <Typography.Text type="secondary">
+                    {t('article.directions.articleCount', { total: articleCounts[row.id] ?? 0 })}
+                  </Typography.Text>
+                </Space>
                 <Button
                   size="small"
                   loading={busyId === row.id}
@@ -90,7 +118,7 @@ export default function ArticleDirectionCards({
                     ? t('article.directions.restore')
                     : t('article.directions.archive')}
                 </Button>
-              </Space>
+              </div>
             </Card>
           </div>
         </Col>

@@ -1,20 +1,20 @@
 /**
  * M6 文章管理（Article Studio）的页面测试（走**演示假后端 + 真种子**，口径同 `KnowledgeBasePage.test.tsx`）。
  *
- * # 这里钉的是**界面形态**（spec `2026-10-10-kb-redesign-and-article-studio-design.md` §6）
+ * # 这里钉的是**界面形态**（spec `2026-12-02-article-studio-layout-redesign.md`）
  * 命令侧的裁定（预置池、按标题去重、生成物恒 pending_review、两处「一条命令两件事」）在
  * `demo/handlers/article.test.ts`，导出闸门在 `api/article-compose.test.ts`；本文件只管它们在
  * 界面上**看得见**：
- * - 三个工作区（方向 / 模板 / 排期与文章）各自的内容与常驻说明；
+ * - 四个工作区以 Tab 呈现（文章评审 / 生成排期 / 提示词模板 / 方向与策略），默认落在评审；
  * - 模板 Drawer：槽位 chips 点击插入**光标处** + 实时预览用项目真实值替换槽位（DR-86②）；
  * - 排期表：开关就地生效、下次运行随之清空/重算、「立即运行」真的多出一篇待审文章（DR-86③）；
- * - 评审队列：状态筛选、批量通过、导出只收已通过、待审行挂着那句免责标签（规则 6）。
+ * - 运行排期 / 模板后自动切回评审并筛「待审核」，不用再点一次才看得见产出；
+ * - 评审队列：分段状态筛选、整行点击预览、批量通过、导出只收已通过、待审行挂着免责标签（规则 6）。
  *
  * # 🔴 定位口径与 `KnowledgeBasePage.test.tsx` 同：**不用 `getByRole`**
- * 本页首屏是三块 Tab × 四张表，RTL 的 `getByRole` 对每个候选元素调 `isInaccessible`
- * （两次 `getComputedStyle`），在 jsdom 上会把一次定位拖到秒级。所以一律走
- * `buttonOf` / `rowOf` / `drawerOf` 这些不调 `getComputedStyle` 的 helper，
- * 只有「点开筛选下拉」这种必须发真指针事件的地方才用 `userEvent`（弹层本身只有几十个节点）。
+ * RTL 的 `getByRole` 对每个候选元素调 `isInaccessible`（两次 `getComputedStyle`），
+ * 在 jsdom 上会把一次定位拖到秒级。所以一律走 `buttonOf` / `rowOf` / `drawerOf`
+ * 这些不调 `getComputedStyle` 的 helper；Tab 与分段筛选也直接点 DOM 节点。
  * ⚠ 这不是「绕过可访问性」：可访问名与标签覆盖由 `i18n/no-hardcoded-strings.test.ts`（B-4 家族）
  * 与 `i18n/enum-label-prefixes.test.ts` 持有，本文件钉的是**行为**。
  *
@@ -36,7 +36,6 @@ import {
   SEED_ARTICLE_TEMPLATES,
 } from '../demo/seed/articles';
 import { SEED_ACTIVE_PROJECT_ID, SEED_PROJECTS } from '../demo/seed/projects';
-import { clickClickablePopupItem } from '../test/dropdown';
 import { mockInvoke } from '../test/invoke-mock';
 import { renderAtRoute } from '../test/render';
 
@@ -52,7 +51,7 @@ const PATH = '/projects/:id/articles';
 const PROJECT = SEED_PROJECTS[0];
 const A = zhCN.article;
 
-/** 三张表各自的容器 `data-testid`（数行数用，不靠 id 前缀猜）。 */
+/** 三张表的容器 `data-testid`（数行数用，不靠 id 前缀猜）。 */
 const TEMPLATE_TABLE = 'article-template-table';
 const SCHEDULE_TABLE = 'article-schedule-table';
 const REVIEW_TABLE = 'article-review-table';
@@ -61,6 +60,7 @@ const REVIEW_TABLE = 'article-review-table';
 const ARCHIVED_DIRECTION = SEED_ARTICLE_DIRECTIONS.find((row) => row.status === 'archived');
 /** 种子里那两条待人工审核的文章（批量通过就用它们）。 */
 const PENDING_ARTICLES = SEED_ARTICLES.filter((row) => row.status === 'pending_review');
+const APPROVED_ARTICLES = SEED_ARTICLES.filter((row) => row.status === 'approved');
 /** 种子里那条被打回的文章（导出闸门要用它当反例）。 */
 const REJECTED_ARTICLE = SEED_ARTICLES.find((row) => row.status === 'rejected');
 /** 那条启用的日更排期。 */
@@ -72,9 +72,9 @@ function renderPage() {
   return renderAtRoute(<ArticleStudioPage />, PATH, ROUTE);
 }
 
+/** 默认落「文章评审」：等评审表的第一行落地即可（其余 Tab 懒挂载）。 */
 async function waitLoaded() {
-  // 三栏同屏后，方向标题会同时出现在方向卡与模板/排期表里 ⇒ 用 findAll 等数据落地。
-  await screen.findAllByText(SEED_ARTICLE_DIRECTIONS[0].title);
+  await waitFor(() => expect(tableRows(REVIEW_TABLE).length).toBeGreaterThan(0));
 }
 
 /**
@@ -96,12 +96,17 @@ function buttonOf(label: RegExp, scope: ParentNode = document): HTMLButtonElemen
   return hit as HTMLButtonElement;
 }
 
-/**
- * 三栏工作台（2026-11-02 裁定）后三个工作区同屏，不再需要切换。
- * 保留这个 helper 让既有用例的调用点零改动；标签参数只用于报错信息。
- */
+/** 切到某个工作区 Tab（标签带数字角标，所以用 includes 而不是全等）。 */
 function openTab(label: string) {
-  expect(document.body.textContent ?? '', `三栏里没有「${label}」`).toContain(label);
+  const tab = [...document.querySelectorAll<HTMLElement>('.ant-tabs-tab')].find((node) =>
+    (node.textContent ?? '').includes(label),
+  );
+  expect(tab, `找不到 Tab「${label}」`).toBeDefined();
+  fireEvent.click(tab as HTMLElement);
+}
+
+function activeTabText(): string {
+  return document.querySelector('.ant-tabs-tab-active')?.textContent ?? '';
 }
 
 /** 方向卡（`ArticleDirectionCards` 的 `data-testid`）。 */
@@ -150,10 +155,15 @@ function dialogOf(title: RegExp): HTMLElement {
   return hit as HTMLElement;
 }
 
-function filterSelect(label: string): HTMLElement {
-  const hit = document.querySelector<HTMLElement>(`input[aria-label="${label}"]`);
-  expect(hit, `找不到筛选框「${label}」`).not.toBeNull();
-  return hit as HTMLInputElement;
+/** 评审态分段筛选（外层 group 带 aria-label）。 */
+function statusFilter(): HTMLElement {
+  const hit = document.querySelector<HTMLElement>('[data-testid="article-status-filter"]');
+  expect(hit, '找不到评审态分段筛选').not.toBeNull();
+  return hit as HTMLElement;
+}
+
+function selectStatus(label: string) {
+  fireEvent.click(within(statusFilter()).getByText(label));
 }
 
 beforeEach(() => {
@@ -161,38 +171,44 @@ beforeEach(() => {
   resetDemoDb();
 });
 
-describe('ArticleStudioPage · 首屏与方向工作区', () => {
-  it('三个工作区都在，方向卡逐字来自种子（含那条已归档的），demo 说明常驻', async () => {
+describe('ArticleStudioPage · 首屏与工作区切换', () => {
+  it('四个 Tab 都在，默认落在文章评审；其余工作区不提前渲染、演示提示不上屏', async () => {
     renderPage();
     await waitLoaded();
 
     const text = document.body.textContent ?? '';
     expect(screen.getByRole('heading', { name: A.title })).toBeInTheDocument();
-    for (const label of [A.tabs.directions, A.tabs.templates, A.tabs.pipeline]) {
-      expect(text, `少了工作区「${label}」`).toContain(label);
-    }
-    // 三个工作区改为三栏同屏：没有 Tabs，三张 SectionCard 头就是三栏标题。
-    expect(document.querySelectorAll('.ant-tabs-tab')).toHaveLength(0);
-    expect(document.querySelectorAll('section')).toHaveLength(3);
 
-    expect(directionCards()).toHaveLength(SEED_ARTICLE_DIRECTIONS.length);
-    for (const row of SEED_ARTICLE_DIRECTIONS) {
-      expect(directionCardOf(row.id).textContent).toContain(row.title);
-      expect(directionCardOf(row.id).textContent).toContain(row.summary);
+    const tabs = [...document.querySelectorAll<HTMLElement>('.ant-tabs-tab')];
+    expect(tabs).toHaveLength(4);
+    for (const label of [A.tabs.review, A.tabs.schedules, A.tabs.templates, A.tabs.directions]) {
+      expect(tabs.map((node) => node.textContent ?? '').join(' | ')).toContain(label);
     }
-    // 已归档那张挂状态标签，其余挂来源标签；裸记号一个都不许上屏。
-    expect(directionCardOf(ARCHIVED_DIRECTION!.id).textContent).toContain(
-      A.directions.statusArchived,
-    );
-    expect(text).toContain(A.sources.manual);
+    // 每个 Tab 带总数角标（方向 / 模板 / 排期 / 文章）。
+    const tabText = tabs.map((node) => node.textContent ?? '').join(' | ');
+    for (const total of [
+      SEED_ARTICLES.length,
+      SEED_ARTICLE_SCHEDULES.length,
+      SEED_ARTICLE_TEMPLATES.length,
+      SEED_ARTICLE_DIRECTIONS.length,
+    ]) {
+      expect(tabText).toContain(String(total));
+    }
+
+    expect(activeTabText()).toContain(A.tabs.review);
+    expect(tableRows(REVIEW_TABLE)).toHaveLength(SEED_ARTICLES.length);
+    expect(document.querySelector(`[data-testid="${TEMPLATE_TABLE}"]`)).toBeNull();
+    expect(document.querySelector(`[data-testid="${SCHEDULE_TABLE}"]`)).toBeNull();
+    expect(directionCards()).toHaveLength(0);
+
+    expect(text).toContain(A.review.hint);
     expect(text).not.toContain(A.demoHint);
-    expect(text).toContain(A.directions.hint);
-    for (const token of ['archived', 'manual', 'generated', 'article.tabs', 'pending_review']) {
+    for (const token of ['pending_review', 'article.tabs', 'article.statuses']) {
       expect(text, `裸记号 ${token} 上屏了`).not.toContain(token);
     }
   });
 
-  it('tauri：页头、方向、排期与评审都不挂演示文案或演示合规标签', async () => {
+  it('tauri：页头、四个 Tab、方向 / 排期 / 评审都不挂演示文案或演示合规标签', async () => {
     runtimeBox.current = 'tauri';
     for (const cmd of [
       'article_direction_list',
@@ -206,19 +222,51 @@ describe('ArticleStudioPage · 首屏与方向工作区', () => {
     renderPage();
     await waitLoaded();
 
-    const text = document.body.textContent ?? '';
-    expect(text).not.toContain(A.demoHint);
-    expect(text).not.toContain(A.directions.generateDemoBody);
-    expect(text).not.toContain(A.schedules.demoBody);
-    expect(text).not.toContain(A.review.complianceUnchecked);
-    // 对照：页面主体与评审队列仍在（证明不是整页没渲染）。
     expect(screen.getByRole('heading', { name: A.title })).toBeInTheDocument();
-    expect(screen.getByText(A.review.title)).toBeInTheDocument();
+    for (const label of [A.tabs.review, A.tabs.schedules, A.tabs.templates, A.tabs.directions]) {
+      expect(document.body.textContent ?? '').toContain(label);
+    }
+    expect(document.body.textContent).not.toContain(A.demoHint);
+    expect(document.body.textContent).not.toContain(A.review.complianceUnchecked);
+
+    openTab(A.tabs.directions);
+    await waitFor(() => expect(directionCards().length).toBeGreaterThan(0));
+    expect(document.body.textContent).not.toContain(A.directions.generateDemoBody);
+
+    openTab(A.tabs.schedules);
+    await screen.findAllByText(A.schedules.columns.template);
+    expect(document.body.textContent).not.toContain(A.schedules.demoBody);
+  });
+});
+
+describe('ArticleStudioPage · 方向工作区（DR-86①）', () => {
+  async function openDirections() {
+    renderPage();
+    await waitLoaded();
+    openTab(A.tabs.directions);
+    await waitFor(() => expect(directionCards()).toHaveLength(SEED_ARTICLE_DIRECTIONS.length));
+  }
+
+  it('方向卡逐字来自种子（含那条已归档的），已归档卡留在原位', async () => {
+    await openDirections();
+
+    const text = document.body.textContent ?? '';
+    for (const row of SEED_ARTICLE_DIRECTIONS) {
+      expect(directionCardOf(row.id).textContent).toContain(row.title);
+      expect(directionCardOf(row.id).textContent).toContain(row.summary);
+    }
+    expect(directionCardOf(ARCHIVED_DIRECTION!.id).textContent).toContain(
+      A.directions.statusArchived,
+    );
+    expect(text).toContain(A.sources.manual);
+    expect(text).toContain(A.directions.hint);
+    for (const token of ['archived', 'manual', 'generated']) {
+      expect(text, `裸记号 ${token} 上屏了`).not.toContain(token);
+    }
   });
 
   it('「AI 生成方向」从预置池里多出一张卡，且挂 AI 生成来源标签', async () => {
-    renderPage();
-    await waitLoaded();
+    await openDirections();
 
     fireEvent.click(buttonOf(labelRe(A.directions.generate)));
 
@@ -233,8 +281,7 @@ describe('ArticleStudioPage · 首屏与方向工作区', () => {
 
   it('手动新增方向：标题空白时表单拦住不发命令，填了才落库', async () => {
     const user = userEvent.setup();
-    renderPage();
-    await waitLoaded();
+    await openDirections();
 
     fireEvent.click(buttonOf(labelRe(A.directions.add)));
     const dialog = dialogOf(new RegExp(A.directions.addTitle));
@@ -254,26 +301,20 @@ describe('ArticleStudioPage · 首屏与方向工作区', () => {
     expect(document.body.textContent).toContain(title);
   });
 
-  it('归档 / 恢复就地翻状态（DR-86①：卡片列表 + 归档）', async () => {
-    renderPage();
-    await waitLoaded();
+  it('归档 / 恢复就地翻状态', async () => {
+    await openDirections();
 
     const active = SEED_ARTICLE_DIRECTIONS.find((row) => row.status === 'active');
-    fireEvent.click(
-      buttonOf(labelRe(A.directions.archive), directionCardOf(active!.id)),
-    );
+    fireEvent.click(buttonOf(labelRe(A.directions.archive), directionCardOf(active!.id)));
 
     await waitFor(() =>
       expect(directionCardOf(active!.id).textContent).toContain(A.directions.statusArchived),
     );
 
-    fireEvent.click(
-      buttonOf(labelRe(A.directions.restore), directionCardOf(active!.id)),
-    );
+    fireEvent.click(buttonOf(labelRe(A.directions.restore), directionCardOf(active!.id)));
     await waitFor(() =>
       expect(directionCardOf(active!.id).textContent).not.toContain(A.directions.statusArchived),
     );
-    // 种子里那条本来就是归档的，全程没动。
     expect(directionCardOf(ARCHIVED_DIRECTION!.id).textContent).toContain(
       A.directions.statusArchived,
     );
@@ -285,13 +326,12 @@ describe('ArticleStudioPage · 模板工作区（DR-86②：槽位 chips + 实�
     renderPage();
     await waitLoaded();
     openTab(A.tabs.templates);
-    await screen.findAllByText(SEED_ARTICLE_TEMPLATES[0].name);
+    await waitFor(() => expect(tableRows(TEMPLATE_TABLE)).toHaveLength(SEED_ARTICLE_TEMPLATES.length));
   }
 
   it('模板表逐字来自种子：名称 / 方向 / 槽位 chips / 文风', async () => {
     await openTemplates();
 
-    expect(tableRows(TEMPLATE_TABLE)).toHaveLength(SEED_ARTICLE_TEMPLATES.length);
     const text = document.body.textContent ?? '';
     for (const row of SEED_ARTICLE_TEMPLATES) {
       expect(text).toContain(row.name);
@@ -366,40 +406,37 @@ describe('ArticleStudioPage · 模板工作区（DR-86②：槽位 chips + 实�
     await waitFor(() =>
       expect(tableRows(TEMPLATE_TABLE)).toHaveLength(SEED_ARTICLE_TEMPLATES.length - 1),
     );
-    openTab(A.tabs.pipeline);
-    await screen.findByText(A.schedules.title);
-    await waitFor(() =>
-      expect(document.querySelector(`tr[data-row-key="${DAILY_SCHEDULE.id}"]`)).toBeNull(),
-    );
+    openTab(A.tabs.schedules);
+    await waitFor(() => expect(tableRows(SCHEDULE_TABLE)).toHaveLength(1));
+    expect(document.querySelector(`tr[data-row-key="${DAILY_SCHEDULE.id}"]`)).toBeNull();
   });
 
-  it('模板「立即生成」多出一篇待审文章，并挂那句免责标签（规则 6）', async () => {
+  it('模板「立即生成」后自动回评审并筛待审核，新稿挂免责标签（规则 6）', async () => {
     await openTemplates();
 
     fireEvent.click(buttonOf(labelRe(A.templates.runNow), rowOf(SEED_ARTICLE_TEMPLATES[1].id)));
 
-    await waitFor(() => expect(getDemoDb().articles).toHaveLength(SEED_ARTICLES.length + 1));
-    openTab(A.tabs.pipeline);
-    await screen.findByText(A.review.title);
+    await waitFor(() => expect(activeTabText()).toContain(A.tabs.review));
     await waitFor(() =>
-      expect(tableRows(REVIEW_TABLE)).toHaveLength(SEED_ARTICLES.length + 1),
+      expect(tableRows(REVIEW_TABLE)).toHaveLength(PENDING_ARTICLES.length + 1),
     );
+    expect(getDemoDb().articles).toHaveLength(SEED_ARTICLES.length + 1);
     expect(document.body.textContent).toContain(A.review.complianceUnchecked);
   });
 });
 
-describe('ArticleStudioPage · 排期与文章工作区（DR-86③）', () => {
+describe('ArticleStudioPage · 生成排期工作区（DR-86③）', () => {
   beforeEach(async () => {
     renderPage();
     await waitLoaded();
-    openTab(A.tabs.pipeline);
-    await screen.findByText(A.review.title);
+    openTab(A.tabs.schedules);
+    await waitFor(() => expect(tableRows(SCHEDULE_TABLE)).toHaveLength(SEED_ARTICLE_SCHEDULES.length));
   });
 
   it('排期表：频率 / 时间 / 下次运行都是词典标签与格式化值，不再重复演示提示', () => {
     const text = document.body.textContent ?? '';
 
-    expect(tableRows(SCHEDULE_TABLE)).toHaveLength(SEED_ARTICLE_SCHEDULES.length);
+    expect(text).toContain(A.schedules.hint);
     expect(text).not.toContain(A.schedules.demoBody);
     expect(rowOf(DAILY_SCHEDULE.id).textContent).toContain(A.freqs.daily);
     expect(rowOf(DAILY_SCHEDULE.id).textContent).toContain(DAILY_SCHEDULE.time);
@@ -431,10 +468,13 @@ describe('ArticleStudioPage · 排期与文章工作区（DR-86③）', () => {
     ).toBe(true);
   });
 
-  it('「立即运行」真的多出一篇待审文章（预置池，不调模型）', async () => {
+  it('「立即运行」真的多出一篇待审文章，并自动切回评审的待审核列表', async () => {
     fireEvent.click(buttonOf(labelRe(A.schedules.runNow), rowOf(DAILY_SCHEDULE.id)));
 
-    await waitFor(() => expect(tableRows(REVIEW_TABLE)).toHaveLength(SEED_ARTICLES.length + 1));
+    await waitFor(() => expect(activeTabText()).toContain(A.tabs.review));
+    await waitFor(() =>
+      expect(tableRows(REVIEW_TABLE)).toHaveLength(PENDING_ARTICLES.length + 1),
+    );
     const created = getDemoDb().articles.find(
       (row) => !SEED_ARTICLES.some((seed) => seed.id === row.id),
     );
@@ -443,13 +483,27 @@ describe('ArticleStudioPage · 排期与文章工作区（DR-86③）', () => {
     expect(created?.schedule_id).toBe(DAILY_SCHEDULE.id);
     expect(document.body.textContent).toContain(A.review.complianceUnchecked);
   });
+});
 
-  it('评审队列：状态筛选、批量通过、导出只收已通过（DR-89 复用 LibraryExportModal）', async () => {
-    const user = userEvent.setup();
+describe('ArticleStudioPage · 文章评审工作区（DR-86③ / DR-89）', () => {
+  beforeEach(async () => {
+    renderPage();
+    await waitLoaded();
+  });
 
-    // ① 状态筛选：只看待审核 ⇒ 种子里那两条，且都挂着免责标签。
-    await user.click(filterSelect(A.review.filterAria));
-    await clickClickablePopupItem(user, A.statuses.pending_review);
+  it('汇总条给出总数与各状态计数，默认列出全部文章', () => {
+    const filled = A.review.summary
+      .replace('{{total}}', String(SEED_ARTICLES.length))
+      .replace('{{pending}}', String(PENDING_ARTICLES.length))
+      .replace('{{approved}}', String(APPROVED_ARTICLES.length))
+      .replace('{{rejected}}', '1');
+    expect(document.body.textContent).toContain(filled);
+    expect(tableRows(REVIEW_TABLE)).toHaveLength(SEED_ARTICLES.length);
+  });
+
+  it('状态筛选、批量通过、导出只收已通过', async () => {
+    // ① 只看待审核 ⇒ 种子里那两条，且都挂着免责标签。
+    selectStatus(A.statuses.pending_review);
     await waitFor(() => expect(tableRows(REVIEW_TABLE)).toHaveLength(PENDING_ARTICLES.length));
     for (const row of PENDING_ARTICLES) {
       expect(rowOf(row.id).textContent).toContain(row.title);
@@ -457,15 +511,12 @@ describe('ArticleStudioPage · 排期与文章工作区（DR-86③）', () => {
     }
 
     // ② 批量通过：勾两行 → 点按钮 → 状态列变「已通过」，免责标签随之消失。
-    await user.click(filterSelect(A.review.filterAria));
-    await clickClickablePopupItem(user, A.review.filterAll);
+    selectStatus(A.review.filterAll);
     await waitFor(() => expect(tableRows(REVIEW_TABLE)).toHaveLength(SEED_ARTICLES.length));
     for (const row of PENDING_ARTICLES) {
       fireEvent.click(rowOf(row.id).querySelector('input[type="checkbox"]') as HTMLInputElement);
     }
-    fireEvent.click(
-      buttonOf(labelRe(A.review.approveCount.replace('{{selected}}', '2'))),
-    );
+    fireEvent.click(buttonOf(labelRe(A.review.approveCount.replace('{{selected}}', '2'))));
     await waitFor(() =>
       expect(rowOf(PENDING_ARTICLES[0].id).textContent).toContain(A.statuses.approved),
     );
@@ -475,16 +526,13 @@ describe('ArticleStudioPage · 排期与文章工作区（DR-86③）', () => {
     fireEvent.click(buttonOf(labelRe(A.review.export)));
     const dialog = dialogOf(new RegExp(A.export.markdownTitle));
     const content = (dialog.querySelector('textarea') as HTMLTextAreaElement).value;
-    expect(content).toContain(SEED_ARTICLES.find((row) => row.status === 'approved')!.title);
+    expect(content).toContain(APPROVED_ARTICLES[0].title);
     expect(content).toContain(PENDING_ARTICLES[0].title);
     expect(content).not.toContain(REJECTED_ARTICLE!.title);
     expect(dialog.textContent).toContain(`geo-articles-${SEED_ACTIVE_PROJECT_ID}.md`);
   });
 
-  it('评审队列可以批量退回：rejected 状态不再不可达', async () => {
-    const user = userEvent.setup();
-    await screen.findByText(A.review.title);
-
+  it('可以批量退回：rejected 状态不再不可达', async () => {
     for (const row of PENDING_ARTICLES) {
       fireEvent.click(rowOf(row.id).querySelector('input[type="checkbox"]') as HTMLInputElement);
     }
@@ -500,20 +548,26 @@ describe('ArticleStudioPage · 排期与文章工作区（DR-86③）', () => {
     );
     expect(rowOf(PENDING_ARTICLES[1].id).textContent).toContain(A.statuses.rejected);
 
-    await user.click(filterSelect(A.review.filterAria));
-    await clickClickablePopupItem(user, A.statuses.rejected);
+    selectStatus(A.statuses.rejected);
     await waitFor(() => expect(tableRows(REVIEW_TABLE)).toHaveLength(1 + PENDING_ARTICLES.length));
   });
 
-  it('预览 Drawer 展示正文原文与元信息，不把 Markdown 渲染成 HTML（数据不是标记）', async () => {
-    const target = SEED_ARTICLES.find((row) => row.status === 'approved');
+  it('整行点击与「预览」按钮都能打开正文预览；正文不渲染成 HTML', async () => {
+    const target = APPROVED_ARTICLES[0];
 
-    fireEvent.click(buttonOf(labelRe(A.review.preview), rowOf(target!.id)));
-    const drawer = drawerOf(new RegExp(target!.title));
-
-    expect(textareaOf(A.review.previewAria, drawer).value).toBe(target!.body_markdown);
-    expect(drawer.textContent).toContain(String(target!.word_count));
+    // 第一列是勾选框，点标题所在单元格（不碰 checkbox）。
+    fireEvent.click(rowOf(target.id).querySelectorAll('td')[1]);
+    let drawer = drawerOf(new RegExp(target.title));
+    expect(textareaOf(A.review.previewAria, drawer).value).toBe(target.body_markdown);
+    expect(drawer.textContent).toContain(String(target.word_count));
     expect(drawer.textContent).toContain(A.sources.scheduled);
     expect(drawer.querySelector('h1, h2, h3')).toBeNull();
+
+    fireEvent.click(drawer.querySelector('.ant-drawer-close') as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelectorAll('.ant-drawer-content')).toHaveLength(0));
+
+    fireEvent.click(buttonOf(labelRe(A.review.preview), rowOf(target.id)));
+    drawer = drawerOf(new RegExp(target.title));
+    expect(textareaOf(A.review.previewAria, drawer).value).toBe(target.body_markdown);
   });
 });

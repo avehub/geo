@@ -18,9 +18,10 @@ const article: ResourceBundle['article'] = {
   loadFailed: 'Failed to load Article Studio',
 
   tabs: {
-    directions: 'Directions',
+    review: 'Article review',
+    schedules: 'Schedules',
     templates: 'Prompt templates',
-    pipeline: 'Schedule and articles',
+    directions: 'Directions',
   },
 
   slots: {
@@ -148,6 +149,7 @@ const article: ResourceBundle['article'] = {
 
   schedules: {
     title: 'Generation schedule',
+    hint: 'A schedule turns a template into drafts for review on a fixed rhythm. Disabling it stops the next run time from being calculated; you can still run it by hand.',
     demoBody:
       'Demo mode runs no real scheduled jobs: the next run time is a display value derived from the frequency and time, and nothing is produced when it passes. Use “Run now” to see the result immediately.',
     empty: 'No schedules yet. Create one to bind a template and pick a frequency.',
@@ -184,6 +186,8 @@ const article: ResourceBundle['article'] = {
   review: {
     title: 'Article review queue',
     hint: 'Everything generated goes through human review first: only approved articles reach the export, so drafts and rejected items are never treated as deliverables.',
+    summary:
+      '{{total}} articles · {{pending}} pending · {{approved}} approved · {{rejected}} rejected',
     empty: 'No articles yet. Use “Generate now” on a template, or “Run now” on a schedule.',
     filterAria: 'Filter by review status',
     filterAll: 'All statuses',

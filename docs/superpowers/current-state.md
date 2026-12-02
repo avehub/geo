@@ -12,6 +12,14 @@
 > MSIX Identity `F73A5A8D.GEO`、`~/.config/gdk-geo/` 凭据路径——它们是已装用户的数据目录/凭据/服务端
 > 契约，改名会丢数据或断更新。Store 侧保留名仍是 `稿得快GEO`；提交新包前需在 Partner Center 保留 `搞钱GEO`。
 
+> **2026-12-02 应用名统一为 `搞钱GEO`**：产品负责人裁定不再保留英文别名 `GQ-GEO`。
+> `apps/desktop/src-tauri/tauri.conf.json` 的 `productName` 改为 `搞钱GEO`，macOS `.app` / DMG、
+> Windows NSIS 与 MSIX 产物名随之变为 `搞钱GEO_*`；前端 `common.appName` 的 zh-CN 与 en-US
+> 均取 `搞钱GEO`。`scripts/release-dmg.sh` 改为从 `tauri.conf.json` 读取 `productName`，不再硬编码。
+> **仍然不改**：bundle identifier `com.gaodekuai.geo`、`geo_api.gaodekuai.com`、MSIX `Identity/Name`、
+> 日志前缀 `gq-geo.log` 与 `~/.config/gdk-geo/` 等已装用户契约。MSIX 内部可执行文件名同步改为
+> `搞钱GEO.exe`（仅包内路径）；Store 提交前仍需在 Partner Center 保留 `搞钱GEO`。
+
 ## 1. 当前命令面（2026-11-20 核对）
 
 | 项 | 数量 | 真值源 |

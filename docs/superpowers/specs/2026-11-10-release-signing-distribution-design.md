@@ -35,6 +35,12 @@ Windows 11 开了 Smart App Control 会**直接拒绝运行**、下载页与隐�
 > `geo_api.gaodekuai.com`；③ MSIX `Identity/Name = F73A5A8D.GEO`（Partner Center 分配，改不了）。
 > 另外 `Properties/DisplayName` 必须与 Partner Center **保留的名称**逐字一致——`搞钱GEO` 需先重新保留，
 > 否则 MSIX 认证会失败。本文 2026-11-10 的实测记录保留当时产物名（`gdk-geo_0.1.0_*`）。
+>
+> **二次更名（2026-12-02）**：产品负责人裁定应用名称不再保留英文别名，`productName` 由 `GQ-GEO`
+> 改为 `搞钱GEO`；macOS `.app` / DMG、Windows NSIS 与 MSIX 产物名统一为 `搞钱GEO_*`，
+> 前端 `common.appName` 两个 locale 均取 `搞钱GEO`。技术标识仍按上一条「三类不改」保持原值：
+> bundle identifier `com.gaodekuai.geo`、服务端域名、MSIX `Identity/Name`；MSIX 内部可执行文件名
+> 同步改为 `搞钱GEO.exe`（仅包内路径，不影响 Identity 与 Store 保留名）。
 
 ### DR-R1 许可证：专有（All Rights Reserved）+ 仓库可公开阅读
 
@@ -150,7 +156,7 @@ mise run version:check            # 只校验三处是否一致，不一致退�
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt        # macOS
-certutil -hashfile GQ-GEO_0.1.0_x64-setup.exe SHA256   # Windows
+certutil -hashfile 搞钱GEO_0.1.0_x64-setup.exe SHA256   # Windows
 ```
 
 ### DR-R8 自动更新推到 0.2，且必须一次性原子开启

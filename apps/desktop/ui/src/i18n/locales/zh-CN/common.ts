@@ -8,8 +8,8 @@
  * - **跨 surface 复用**的（`edit` / `close` / `actions` / `invalidUrl` / `noteOptional` /
  *   `listSeparator`）：同一条指令在建项向导、竞品编辑器、两张表格里的措辞必须一致，
  *   分开放只会让"改一处忘三处"。
- * - **品牌名与副标题**（`appName` / `tagline`，裁定 B-3，2026-11-20 更名）：中文展示名
- *   `搞钱GEO`、英文展示名 `GQ-GEO`，两 locale 各写各的。品牌名必须留在词典里而不是
+ * - **品牌名与副标题**（`appName` / `tagline`，裁定 B-3，2026-11-20 更名；2026-12-02 统一为
+ *   `搞钱GEO`，英文 locale 不再保留 `GQ-GEO` 别名）。品牌名必须留在词典里而不是
  *   `AppLayout.tsx`——Task 15 的残留扫描要求非测试、非 locales 的源码里只剩注释含中文，
  *   把品牌名写死在组件里就得给扫描开白名单，而白名单是下一个静默洞。
  */

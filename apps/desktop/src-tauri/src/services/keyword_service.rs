@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use geo_domain::{
-    compliance, ContentStatus, GeoError, KeywordDraft, KeywordId, KeywordItem, KeywordKind,
-    LibrarySource, ProjectId,
+    compliance, ContentStatus, GeoError, IntentCategory, KeywordDraft, KeywordId, KeywordItem,
+    KeywordKind, LibrarySource, ProjectId,
 };
 use geo_llm::{chat_json, ChatMessage, ChatRequest, LlmClient, LlmError};
 use geo_store::{
@@ -38,9 +38,13 @@ pub struct KeywordGenerateOptions {
 #[derive(Debug, Deserialize)]
 struct KeywordCandidate {
     text: String,
-    kind: KeywordKind,
     /// 模型输出原文；中文标签与 snake_case id 都在落库前归一。
-    intent: String,
+    /// 刻意收 `String` 而不是 `KeywordKind`：模型回填「长尾词」时旧实现会让
+    /// **整批**响应以 `llm/deserialize` 失败，一个字都落不了库。
+    kind: String,
+    /// 模型输出原文；中文标签与 snake_case id 都在落库前归一。
+    /// 收 `Option`：漏字段或回 `null` 时按 `kind` 给默认，不让整批失败。
+    intent: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -192,12 +196,13 @@ impl KeywordService {
             .await?;
         let existing = self.keywords().list_by_project(project_id).await?;
 
+        // 🔴 同时给中文标签与稳定 id：模型据此回填 `kind`，落库契约只认后者。
         let kinds = options
             .kinds
             .iter()
-            .map(|kind| kind.as_str())
+            .map(|kind| format!("{}（{}）", kind.label_zh(), kind.as_str()))
             .collect::<Vec<_>>()
-            .join(", ");
+            .join("、");
         let existing_texts = existing
             .iter()
             .map(|item| item.text.as_str())
@@ -230,7 +235,10 @@ impl KeywordService {
         );
         let request = ChatRequest::new(vec![
             ChatMessage::system(
-                "你是 GEO 关键词研究员。只输出 JSON，结构为 {\"items\":[{\"text\":\"...\",\"kind\":\"...\",\"intent\":\"...\"}]}。",
+                "你是 GEO 关键词研究员。只输出 JSON，结构为 {\"items\":[{\"text\":\"...\",\"kind\":\"...\",\"intent\":\"...\"}]}；\
+                 kind 只能取 core、long_tail、brand、competitor、question；\
+                 intent 只能取 category_awareness、purchase_recommendation、brand_comparison、\
+                 pricing_plan、local_service、after_sales_reputation、professional_long_tail。",
             ),
             ChatMessage::user(prompt),
         ])
@@ -249,24 +257,37 @@ impl KeywordService {
         )
         .await?;
 
+        let candidate_count = candidates.items.len();
         let start = self.keywords().next_position(project_id).await?;
         let mut seen: HashSet<String> = existing.into_iter().map(|item| item.text).collect();
         let mut created = Vec::new();
+        let mut skipped_kind = 0usize;
+        let mut skipped_text = 0usize;
         for candidate in candidates.items {
             if created.len() >= target {
                 break;
             }
-            let text = candidate.text.trim().to_string();
-            if text.is_empty() || !seen.insert(text.clone()) {
-                continue;
-            }
-            if !options.kinds.contains(&candidate.kind) {
-                continue;
-            }
-            let Some(intent) = geo_domain::IntentCategory::from_id_or_label(&candidate.intent)
-            else {
+            // 先认类型再动去重集合：类型没勾的候选不该占掉一个同文本的名额。
+            let Some(kind) = KeywordKind::from_id_or_label(&candidate.kind) else {
+                skipped_kind += 1;
                 continue;
             };
+            if !options.kinds.contains(&kind) {
+                skipped_kind += 1;
+                continue;
+            }
+            let text = candidate.text.trim().to_string();
+            if text.is_empty() || !seen.insert(text.clone()) {
+                skipped_text += 1;
+                continue;
+            }
+            // 🔴 `intent` 是模型自由文本，用户从未勾选它；认不出时按类型给确定性默认，
+            // 而不是把整条关键词丢掉（否则模型措辞一偏，生成就稳定返回 0 条）。
+            let intent = candidate
+                .intent
+                .as_deref()
+                .and_then(IntentCategory::from_id_or_label)
+                .unwrap_or_else(|| kind.default_intent());
             if !compliance::is_clean(&text) {
                 return Err(compliance_violation(&text));
             }
@@ -274,7 +295,7 @@ impl KeywordService {
                 id: KeywordId::new(),
                 project_id,
                 text,
-                kind: candidate.kind,
+                kind,
                 intent,
                 monthly_volume: None,
                 difficulty: None,
@@ -290,6 +311,14 @@ impl KeywordService {
             created.push(item);
         }
         if created.is_empty() {
+            // 日志只进本地排障面，不改契约、不改用户可见文案。
+            tracing::warn!(
+                project_id = %project_id,
+                candidates = candidate_count,
+                skipped_kind,
+                skipped_text,
+                "关键词生成没有可入库的候选"
+            );
             return Ok(Vec::new());
         }
         self.keywords().insert_many(&created).await?;

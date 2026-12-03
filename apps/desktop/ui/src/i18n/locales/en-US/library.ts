@@ -88,6 +88,8 @@ const library: ResourceBundle['library'] = {
     generated: 'Generated {{total}} keywords',
     generatedNone:
       'The preset corpus pool has no new terms for these kinds. Pick other kinds or add them manually.',
+    generatedNoneLive:
+      'The model returned no new terms for the selected kinds. Adjust the kinds and try again, or add them manually.',
     saved: 'Keyword saved',
     deleted: 'Deleted {{total}} keywords',
     deleteConfirmTitle: 'Delete keywords',

@@ -55,8 +55,49 @@ impl KeywordKind {
         }
     }
 
+    /// 中文展示标签。🔴 与前端词典 `library.kinds` 逐字一致：
+    /// 提示词把标签交给模型，模型很可能原样回填，宽松解析必须认得出。
+    pub fn label_zh(&self) -> &'static str {
+        match self {
+            Self::Core => "核心词",
+            Self::LongTail => "长尾词",
+            Self::Brand => "品牌词",
+            Self::Competitor => "竞品词",
+            Self::Question => "问题词",
+        }
+    }
+
     pub fn parse(raw: &str) -> Option<Self> {
         Self::all().into_iter().find(|kind| kind.as_str() == raw)
+    }
+
+    /// 宽松解析模型输出：稳定 id（`core`）与中文标签（`核心词`）都接受。
+    ///
+    /// 与 `IntentCategory::from_id_or_label` 同一先例：提示词给模型看的是中文，
+    /// 落库契约只认 snake_case。只做**整串**匹配，不做子串猜测。
+    pub fn from_id_or_label(raw: &str) -> Option<Self> {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        Self::all()
+            .into_iter()
+            .find(|kind| kind.as_str() == raw || kind.label_zh() == raw)
+    }
+
+    /// 模型没给可识别意图时的确定性兜底：按类型落一个合理默认。
+    ///
+    /// 🔴 关键词的 `intent` 是模型自由文本，用户从未选过它；若认不出就整条丢弃，
+    /// 会让「生成关键词」在模型措辞稍有偏差时稳定返回 0 条（2026-11-20 走查缺陷）。
+    /// 类型（用户真正勾选的东西）已经确定，就按类型给意图，保证一条可用词不白丢。
+    pub fn default_intent(&self) -> IntentCategory {
+        match self {
+            Self::Core => IntentCategory::CategoryAwareness,
+            Self::LongTail => IntentCategory::ProfessionalLongTail,
+            Self::Brand => IntentCategory::AfterSalesReputation,
+            Self::Competitor => IntentCategory::BrandComparison,
+            Self::Question => IntentCategory::AfterSalesReputation,
+        }
     }
 }
 
@@ -231,6 +272,68 @@ mod tests {
             assert_eq!(KeywordKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(KeywordKind::parse("scenario"), None);
+    }
+
+    /// 模型侧宽松解析：提示词给模型看的是中文标签，落库契约只认 snake_case。
+    /// 只接受*完整*标签（不做子串匹配），避免把「非核心词」这类自由文本猜成核心词。
+    #[test]
+    fn kind_accepts_chinese_labels_from_model() {
+        assert_eq!(
+            KeywordKind::from_id_or_label("核心词"),
+            Some(KeywordKind::Core)
+        );
+        assert_eq!(
+            KeywordKind::from_id_or_label("长尾词"),
+            Some(KeywordKind::LongTail)
+        );
+        assert_eq!(
+            KeywordKind::from_id_or_label("品牌词"),
+            Some(KeywordKind::Brand)
+        );
+        assert_eq!(
+            KeywordKind::from_id_or_label("竞品词"),
+            Some(KeywordKind::Competitor)
+        );
+        assert_eq!(
+            KeywordKind::from_id_or_label("问题词"),
+            Some(KeywordKind::Question)
+        );
+        for kind in KeywordKind::all() {
+            assert_eq!(KeywordKind::from_id_or_label(kind.as_str()), Some(kind));
+            assert_eq!(KeywordKind::from_id_or_label(kind.label_zh()), Some(kind));
+        }
+        assert_eq!(
+            KeywordKind::from_id_or_label(" 长尾词 "),
+            Some(KeywordKind::LongTail)
+        );
+        assert_eq!(KeywordKind::from_id_or_label("行业词"), None);
+        assert_eq!(KeywordKind::from_id_or_label(""), None);
+    }
+
+    /// 模型没回填可识别意图时的确定性兜底：按类型给一个合理默认，
+    /// 不让一条可用的关键词因为自由文本字段被整条丢掉。
+    #[test]
+    fn kind_default_intent_is_deterministic() {
+        assert_eq!(
+            KeywordKind::Core.default_intent(),
+            IntentCategory::CategoryAwareness
+        );
+        assert_eq!(
+            KeywordKind::LongTail.default_intent(),
+            IntentCategory::ProfessionalLongTail
+        );
+        assert_eq!(
+            KeywordKind::Brand.default_intent(),
+            IntentCategory::AfterSalesReputation
+        );
+        assert_eq!(
+            KeywordKind::Competitor.default_intent(),
+            IntentCategory::BrandComparison
+        );
+        assert_eq!(
+            KeywordKind::Question.default_intent(),
+            IntentCategory::AfterSalesReputation
+        );
     }
 
     #[test]

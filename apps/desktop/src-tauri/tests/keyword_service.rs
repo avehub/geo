@@ -9,8 +9,8 @@ use geo_domain::{
     ContentStatus, IntentCategory, KeywordDraft, KeywordId, KeywordKind, LibrarySource, ProjectId,
 };
 use support::{
-    now, openai_response, sample_draft, state_with_bodies, test_state, OfflineTransport,
-    ScriptedTransport,
+    now, openai_response, sample_draft, state_with_bodies, state_with_transport, test_state,
+    OfflineTransport, ScriptedTransport,
 };
 
 use geo_desktop_lib::services::{KeywordGenerateOptions, KeywordService, ProjectService};
@@ -221,6 +221,15 @@ fn keyword_json(items: &[(&str, &str, &str)]) -> String {
     openai_response(&serde_json::json!({ "items": items }).to_string())
 }
 
+/// 模型漏字段的响应：`intent` 缺省或为 null。
+fn keyword_json_without_intent(items: &[(&str, &str)]) -> String {
+    let items: Vec<serde_json::Value> = items
+        .iter()
+        .map(|(text, kind)| serde_json::json!({ "text": text, "kind": kind, "intent": null }))
+        .collect();
+    openai_response(&serde_json::json!({ "items": items }).to_string())
+}
+
 #[tokio::test]
 async fn generate_persists_model_candidates_as_pending_review() {
     let (state, _server, _secrets) = state_with_bodies(vec![keyword_json(&[
@@ -278,6 +287,144 @@ async fn generate_accepts_chinese_intent_labels_from_model() {
     assert_eq!(
         created[0].intent,
         geo_domain::IntentCategory::CategoryAwareness
+    );
+}
+
+/// 模型不知道 `intent` 能填什么时，会自由发挥（「购买意图」「行业术语」…）。
+/// 提示词必须把可取的 7 个意图**连同中文标签与稳定 id** 一起教给模型，
+/// 否则真后端会稳定地生成 0 条，用户只看到「没有新词」。
+#[tokio::test]
+async fn generate_prompt_lists_kind_labels_and_intent_vocabulary() {
+    let transport = ScriptedTransport::new(vec![keyword_json(&[(
+        "工业除尘器",
+        "core",
+        "category_awareness",
+    )])]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let project_id = project(&state).await;
+    let service = KeywordService::from_state(&state);
+
+    service
+        .generate(
+            project_id,
+            KeywordGenerateOptions {
+                kinds: vec![KeywordKind::Core, KeywordKind::LongTail],
+                target_count: 5,
+            },
+            now(),
+        )
+        .await
+        .expect("生成成功");
+
+    let body = transport.requests().remove(0).body;
+    // 类型既给中文标签也给稳定 id：模型回填哪一边都能落库。
+    assert!(body.contains("核心词（core）"), "{body}");
+    assert!(body.contains("长尾词（long_tail）"), "{body}");
+    // 意图词表必须完整出现在提示词里。
+    for (label, id) in [
+        ("品类认知", "category_awareness"),
+        ("选购推荐", "purchase_recommendation"),
+        ("品牌对比", "brand_comparison"),
+        ("价格方案", "pricing_plan"),
+        ("本地服务", "local_service"),
+        ("售后口碑", "after_sales_reputation"),
+        ("专业长尾", "professional_long_tail"),
+    ] {
+        assert!(body.contains(label), "提示词缺少意图标签 {label}：{body}");
+        assert!(body.contains(id), "提示词缺少意图 id {id}：{body}");
+    }
+}
+
+/// 模型把类型写成中文标签（提示词里就有「核心词 / 长尾词」）时，
+/// 旧实现让整个响应以 `llm/deserialize` 失败；现在应按标签落库。
+#[tokio::test]
+async fn generate_accepts_chinese_kind_labels_from_model() {
+    let (state, _server, _secrets) = state_with_bodies(vec![keyword_json(&[(
+        "工业除尘器选型",
+        "长尾词",
+        "专业长尾",
+    )])])
+    .await;
+    let project_id = project(&state).await;
+    let service = KeywordService::from_state(&state);
+
+    let created = service
+        .generate(
+            project_id,
+            KeywordGenerateOptions {
+                kinds: vec![KeywordKind::LongTail],
+                target_count: 5,
+            },
+            now(),
+        )
+        .await
+        .expect("中文类型标签也应可用");
+    assert_eq!(created.len(), 1);
+    assert_eq!(created[0].kind, KeywordKind::LongTail);
+    assert_eq!(
+        created[0].intent,
+        geo_domain::IntentCategory::ProfessionalLongTail
+    );
+}
+
+/// 意图是模型自由文本：认不出时按类型给确定性默认，不把整条关键词丢掉。
+/// 这正是不再「生成 0 条」的兜底。
+#[tokio::test]
+async fn generate_defaults_unrecognized_intent_from_kind() {
+    let (state, _server, _secrets) = state_with_bodies(vec![keyword_json(&[(
+        "除尘器滤筒更换周期",
+        "long_tail",
+        "行业术语",
+    )])])
+    .await;
+    let project_id = project(&state).await;
+    let service = KeywordService::from_state(&state);
+
+    let created = service
+        .generate(
+            project_id,
+            KeywordGenerateOptions {
+                kinds: vec![KeywordKind::LongTail],
+                target_count: 5,
+            },
+            now(),
+        )
+        .await
+        .expect("认不出意图时不应丢词");
+    assert_eq!(created.len(), 1);
+    assert_eq!(
+        created[0].intent,
+        geo_domain::IntentCategory::ProfessionalLongTail
+    );
+}
+
+/// 模型漏掉 `intent`（或回 null）时，也按类型给默认，不让整批响应
+/// 因缺字段 `llm/deserialize` 失败——这同样是「生成 0 条」的隐蔽来源。
+#[tokio::test]
+async fn generate_defaults_missing_intent_from_kind() {
+    let (state, _server, _secrets) = state_with_bodies(vec![keyword_json_without_intent(&[(
+        "脉冲布袋除尘器参数",
+        "long_tail",
+    )])])
+    .await;
+    let project_id = project(&state).await;
+    let service = KeywordService::from_state(&state);
+
+    let created = service
+        .generate(
+            project_id,
+            KeywordGenerateOptions {
+                kinds: vec![KeywordKind::LongTail],
+                target_count: 5,
+            },
+            now(),
+        )
+        .await
+        .expect("缺 intent 时不应整批失败");
+    assert_eq!(created.len(), 1);
+    assert_eq!(
+        created[0].intent,
+        geo_domain::IntentCategory::ProfessionalLongTail
     );
 }
 

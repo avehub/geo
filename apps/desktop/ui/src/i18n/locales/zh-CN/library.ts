@@ -100,6 +100,7 @@ const library = {
     demoBody: '演示模式不调用模型：生成结果取自预置语料池，走查的是产物形态（类型、意图、审核态），不是选词质量。',
     generated: '已生成 {{total}} 条关键词',
     generatedNone: '预置语料池里没有符合这些类型的新词了：换个类型，或手动录入。',
+    generatedNoneLive: '模型这次没有返回符合所选类型的新词：请调整类型后重试，或手动录入。',
     saved: '已保存关键词',
     deleted: '已删除 {{total}} 条关键词',
     deleteConfirmTitle: '删除关键词',

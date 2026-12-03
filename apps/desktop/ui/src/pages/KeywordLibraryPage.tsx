@@ -12,6 +12,7 @@ import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 import { describeIpcError } from '../api/errors';
+import { runtime } from '../api/runtime';
 import * as client from '../api/client';
 import * as library from '../api/library';
 import {
@@ -174,7 +175,13 @@ export default function KeywordLibraryPage() {
     mutationFn: (options: KeywordGenerateOptions) => library.keywordGenerate(projectId, options),
     onSuccess: (added) => {
       if (added.length === 0) {
-        message.info(t('library.keyword.generatedNone'));
+        message.info(
+          t(
+            runtime === 'demo'
+              ? 'library.keyword.generatedNone'
+              : 'library.keyword.generatedNoneLive',
+          ),
+        );
       } else {
         message.success(t('library.keyword.generated', { total: added.length }));
       }

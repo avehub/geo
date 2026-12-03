@@ -404,7 +404,6 @@ export interface PromptSetSummary {
 
 export interface GenerateOptions {
   target_count: number;
-  industry: Industry;
   intents?: IntentCategory[] | null;
   repeat_count?: number;
 }

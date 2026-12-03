@@ -228,6 +228,10 @@ prompt_set_generate(project_id, opts) ->
 `opts = { target_count: u16 (默认 80，范围 20..=200), industry_template, intents: Option<Vec<IntentCategory>>, per_prompt_repeat: u8 (1..=3) }`。
 LLM 不可用（无 Key 或调用失败）时**降级为纯模板展开**，并把 `PromptSource::Template` 与降级原因写入 `prompt_sets.notes`，保证离线也能出 ≥60 条。
 
+> **2026-11-20 修订**：`opts` 不再包含 `industry_template`；行业唯一取自 `project.industry`。
+> 模板展开优先使用该行业模板，通用模板只补该行业未覆盖的意图（`other` 全部回落通用）。
+> 原因：调用方在项目档案未加载时会把默认行业当成模板传上来，造成跨行业问法污染。
+
 **FR-M2-2 意图与行业模板**
 7 类意图固定；内置 5 套行业模板：`b2b_manufacturing`、`enterprise_saas`、`local_service`、`cross_border_ecommerce`、`franchise`。每套模板对每类意图提供 ≥4 条中文问法（文案风格对齐产品文档附录 B 的 12 条示例）。
 

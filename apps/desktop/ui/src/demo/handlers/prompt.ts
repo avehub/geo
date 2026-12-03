@@ -309,8 +309,13 @@ export const promptSetGet: DemoHandler = (args) => {
  * 取「条目最多的那份」而不是写死基线 id：种子状态下它就是 62 条的基线题库，而用户把基线删掉之后
  * 这个命令仍然有东西可克隆（不依赖某个特定种子 id 存在）。
  *
- * 入参 `options`（`target_count` / `industry` / `intents` / `repeat_count`）**一律忽略**：
- * 它驱动的是模板展开与扩写，demo 两样都不做。
+ * 入参 `options`（`target_count` / `intents` / `repeat_count`）**一律忽略**：
+ * 它驱动的是行业模板展开与扩写，demo 两样都不做。行业本身也不在 options 里——
+ * 真后端一律取项目档案的 `project.industry`（2026-11-20 修正）。
+ *
+ * ⚠ 种子回落的是 B2B 样例题库（`SEED_BASELINE_SET_ID` 挂在澜舟工业除尘项目下）。
+ * 因此在 demo 里给**非 B2B 新项目**点生成，仍会看到这份样例内容——这是 E-3 的已知边界，
+ * 不是真后端行为。桌面端已按 `project.industry` 选择对应行业模板。
  *
  * ⚠ `version` 恒为 1：真后端按项目内最大 version + 1 递增，而「版本」的语义是 P0-B 的
  * **采集轮次**——demo 没有轮次概念，编一个递增数字反而像是在演一个不存在的环比链路。

@@ -549,14 +549,7 @@ async fn full_chain_from_project_to_exported_csv() {
 
     // 生成题库：行业跟随项目，目标 80 条
     let set = PromptService::from_state(&state)
-        .generate(
-            project.id,
-            GenerateOptions {
-                industry: project.industry,
-                ..Default::default()
-            },
-            now(),
-        )
+        .generate(project.id, GenerateOptions::default(), now())
         .await
         .expect("生成题库成功");
 

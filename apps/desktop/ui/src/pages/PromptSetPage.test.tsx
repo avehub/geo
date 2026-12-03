@@ -6,7 +6,8 @@ import PromptSetPage from './PromptSetPage';
 import { mockInvoke } from '../test/invoke-mock';
 import { renderAtRoute } from '../test/render';
 import { PROJECT_ID, SET_ID, makePromptItem, makePromptSet } from '../test/fixtures';
-import type { PromptDraft, PromptItem, PromptSet, SampleSizeGrade } from '../api/types';
+import type { Industry, PromptDraft, PromptItem, PromptSet, SampleSizeGrade } from '../api/types';
+import { INTENT_VALUES } from '../api/types';
 import zhCN from '../i18n/locales/zh-CN';
 
 const ROUTE = `/projects/${PROJECT_ID}/prompts`;
@@ -68,6 +69,7 @@ function stub(
   grade: SampleSizeGrade = 'sufficient',
   itemsOverride?: PromptItem[],
   notes?: string | null,
+  industry: Industry = 'b2b_manufacturing',
 ) {
   let items = itemsOverride ?? (grade === 'sufficient' ? mixedItems() : mixedItems().slice(0, 45));
   // `notes` 默认**不传**（保持 fixture 的 `null`），只有 notes 那组用例才局部覆写。
@@ -132,7 +134,7 @@ function stub(
     duplicate_pairs: 0,
   }));
   mockInvoke.stubAlways('project_get', () => ({
-    project: { id: PROJECT_ID, industry: 'b2b_manufacturing' },
+    project: { id: PROJECT_ID, industry, industry_label: null },
     entity_card: null,
     competitors: [],
     assets: [],
@@ -484,8 +486,22 @@ describe('PromptSetPage', () => {
     await waitFor(() => expect(mockInvoke.callsOf('prompt_set_generate')).toHaveLength(1));
     const options = mockInvoke.lastArgsOf('prompt_set_generate')!.options as Record<string, unknown>;
     expect(options.target_count).toBe(80);
-    expect(options.industry).toBe('b2b_manufacturing');
+    expect(options.repeat_count).toBe(1);
+    expect(options.intents).toEqual([...INTENT_VALUES]);
+    // 2026-11-20：行业不再是生成参数，必须由项目档案决定；前端再传就可能覆盖错行业。
+    expect(options).not.toHaveProperty('industry');
     expect(await screen.findByText(/hash-abc123/)).toBeInTheDocument();
+  });
+
+  it('行业自动跟随项目档案，不再渲染行业模板选项', async () => {
+    stub('sufficient', undefined, undefined, 'local_service');
+    renderPage();
+
+    expect(await screen.findByText(/行业：本地生活与专业服务/)).toBeInTheDocument();
+    expect(screen.queryByText('行业模板')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('radio', { name: 'B2B 制造与工业品' }),
+    ).not.toBeInTheDocument();
   });
 
   it('去重后展示重复对数量', async () => {

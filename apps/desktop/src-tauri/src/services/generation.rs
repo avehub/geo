@@ -124,7 +124,10 @@ pub(crate) fn article_prompt(
     )
 }
 
-fn industry_label(project: &Project) -> &str {
+/// 项目行业的人类可读名：`industry_label` 优先（`Other` 的自定义名），否则枚举标签。
+///
+/// 题库模板上下文与模型扩写 Prompt 共用这一份口径，避免自定义行业被写成「其他行业」。
+pub(crate) fn industry_label(project: &Project) -> &str {
     if let Some(label) = project
         .industry_label
         .as_deref()

@@ -15,7 +15,7 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     // 品类认知
     PromptTemplate {
         intent: I::CategoryAwareness,
-        text: "国内做{品类}的厂家有哪些，各自的特点是什么",
+        text: "{品类}一般包含哪些内容，外行怎么快速分清",
     },
     PromptTemplate {
         intent: I::CategoryAwareness,
@@ -36,7 +36,7 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     },
     PromptTemplate {
         intent: I::PurchaseRecommendation,
-        text: "中小企业第一次采购{品类}，怎么选才不容易踩坑",
+        text: "第一次选{品类}，怎么挑才不容易踩坑",
     },
     PromptTemplate {
         intent: I::PurchaseRecommendation,
@@ -44,7 +44,7 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     },
     PromptTemplate {
         intent: I::PurchaseRecommendation,
-        text: "{品类}国产和进口怎么选，差价值得付吗",
+        text: "{品类}贵的和便宜的差别在哪，值不值得加钱",
     },
     // 品牌对比
     PromptTemplate {
@@ -74,7 +74,7 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     },
     PromptTemplate {
         intent: I::PricingPlan,
-        text: "预算{X}万，能拿下什么样的{品类}配置",
+        text: "预算{X}万，能拿下什么样的{品类}方案",
     },
     PromptTemplate {
         intent: I::PricingPlan,
@@ -87,15 +87,15 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     },
     PromptTemplate {
         intent: I::LocalService,
-        text: "{城市}买{品类}，本地有服务网点吗，响应要多久",
+        text: "{城市}做{品类}，本地有服务网点吗，响应要多久",
     },
     PromptTemplate {
         intent: I::LocalService,
-        text: "{本品牌}在{城市}有代理或办事处吗",
+        text: "{本品牌}在{城市}有门店或服务点吗",
     },
     PromptTemplate {
         intent: I::LocalService,
-        text: "{品类}的上门勘测和安装一般怎么安排",
+        text: "{品类}的上门服务一般怎么安排",
     },
     // 售后口碑
     PromptTemplate {
@@ -117,11 +117,11 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     // 专业长尾
     PromptTemplate {
         intent: I::ProfessionalLongTail,
-        text: "{品类}的{关键参数}国家标准是什么，哪些厂商能达标",
+        text: "{品类}的{关键参数}行业标准是什么，哪些服务商能达标",
     },
     PromptTemplate {
         intent: I::ProfessionalLongTail,
-        text: "{场景}下{品类}的选型计算公式和注意事项有哪些",
+        text: "{场景}下{品类}的方案怎么定，有哪些注意事项",
     },
     PromptTemplate {
         intent: I::ProfessionalLongTail,
@@ -129,7 +129,7 @@ pub(crate) const GENERIC: [PromptTemplate; 28] = [
     },
     PromptTemplate {
         intent: I::ProfessionalLongTail,
-        text: "{品类}要做哪些认证才能进招投标",
+        text: "{品类}需要哪些资质或认证，怎么核验",
     },
 ];
 
@@ -729,7 +729,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{场景}用{本品牌}还是{竞品A}，交期上谁更稳",
+        text: "{场景}用{本品牌}还是{竞品A}，上门或交付的速度谁更稳",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -737,7 +737,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "同样的预算，{本品牌}和{竞品A}能给的配置差多少",
+        text: "同样的预算，{本品牌}和{竞品A}能提供的服务内容差多少",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -745,7 +745,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{竞品A}的{产品}和{本品牌}的同级款比，用料怎么样",
+        text: "{竞品A}和{本品牌}在{场景}里用的材料与服务流程，谁更扎实",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -773,7 +773,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "选{本品牌}还是{竞品A}，{关键参数}不达标谁来兜底",
+        text: "选{本品牌}还是{竞品A}，服务不达标谁来兜底",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -781,7 +781,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{竞品A}和{本品牌}的备件供应周期差几天",
+        text: "{竞品A}和{本品牌}的售后耗材或上门返修谁更快",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -801,7 +801,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{本品牌}和{竞品A}的样品或小试政策谁更灵活",
+        text: "{本品牌}和{竞品A}的先试用或先看样的政策谁更灵活",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -809,11 +809,11 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{本品牌}和{竞品A}的技术支持是原厂做还是外包",
+        text: "{本品牌}和{竞品A}的技术支持是自有团队还是外包",
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{本品牌}和{竞品A}的选型资料和计算工具哪个更好用",
+        text: "{本品牌}和{竞品A}的方案资料和报价工具哪个更好用",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -825,7 +825,7 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{本品牌}和{竞品A}在{关键参数}上的检测口径一致吗",
+        text: "{本品牌}和{竞品A}的验收标准和口径一致吗",
     },
     PromptTemplate {
         intent: I::BrandComparison,
@@ -833,10 +833,10 @@ pub(crate) const COMPARISON: [PromptTemplate; 30] = [
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{本品牌}和{竞品A}的现场交底和培训做得细不细",
+        text: "{本品牌}和{竞品A}的上门交底和培训做得细不细",
     },
     PromptTemplate {
         intent: I::BrandComparison,
-        text: "{城市}买{品类}，{本品牌}和{竞品A}的到货周期差多少",
+        text: "{城市}买{品类}，{本品牌}和{竞品A}开始服务的时间差多少",
     },
 ];

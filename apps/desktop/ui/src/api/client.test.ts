@@ -117,11 +117,11 @@ describe('api/client', () => {
   it('promptSetGenerate 透传生成参数', async () => {
     mockInvoke.stub('prompt_set_generate', () => ({ id: 's-1', items: [] }));
 
-    await client.promptSetGenerate('p-1', { target_count: 80, industry: 'b2b_manufacturing' });
+    await client.promptSetGenerate('p-1', { target_count: 80, intents: ['pricing_plan'] });
 
     expect(mockInvoke.lastArgsOf('prompt_set_generate')).toEqual({
       project_id: 'p-1',
-      options: { target_count: 80, industry: 'b2b_manufacturing' },
+      options: { target_count: 80, intents: ['pricing_plan'] },
     });
   });
 

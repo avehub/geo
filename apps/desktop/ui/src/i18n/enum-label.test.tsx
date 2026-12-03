@@ -122,8 +122,8 @@ function renderPromptTable(items: PromptItem[], locale?: 'zh-CN' | 'en-US') {
   );
 }
 
-function renderGeneratePanel(locale?: 'zh-CN' | 'en-US') {
-  return renderWithProviders(<GeneratePanel defaultIndustry="other" onGenerate={noop} />, {
+function renderGeneratePanel(locale?: 'zh-CN' | 'en-US', industry: Industry = 'other') {
+  return renderWithProviders(<GeneratePanel industry={industry} onGenerate={noop} />, {
     locale,
   });
 }
@@ -297,23 +297,21 @@ describe('枚举标签 · project.industries（6 个行业）', () => {
     }
   });
 
-  it('③ GeneratePanel 的行业单选在 zh / en 下都渲染词典标签，中文哨兵不出现', () => {
-    const enView = renderGeneratePanel('en-US');
+  it('③ GeneratePanel 只读展示项目行业，zh / en 下都查词典且不再提供模板单选', () => {
     for (const id of INDUSTRY_VALUES) {
+      const enView = renderGeneratePanel('en-US', id);
       expect(
-        screen.getByRole('radio', { name: enUS.project.industries[id] }),
+        enView.container.textContent,
         `en-US 行业 ${id}`,
-      ).toBeInTheDocument();
+      ).toContain(enUS.project.industries[id]);
       expect(enView.container.textContent).not.toContain(INDUSTRY_ZH[id]);
-    }
-    enView.unmount();
+      expect(screen.queryByRole('radio', { name: enUS.project.industries[id] })).not.toBeInTheDocument();
+      enView.unmount();
 
-    renderGeneratePanel();
-    for (const id of INDUSTRY_VALUES) {
-      expect(
-        screen.getByRole('radio', { name: INDUSTRY_ZH[id] }),
-        `zh-CN 行业 ${id}`,
-      ).toBeInTheDocument();
+      const zhView = renderGeneratePanel(undefined, id);
+      expect(zhView.container.textContent, `zh-CN 行业 ${id}`).toContain(INDUSTRY_ZH[id]);
+      expect(screen.queryByRole('radio', { name: INDUSTRY_ZH[id] })).not.toBeInTheDocument();
+      zhView.unmount();
     }
   });
 

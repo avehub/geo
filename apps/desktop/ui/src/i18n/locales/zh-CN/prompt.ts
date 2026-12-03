@@ -33,10 +33,10 @@ const prompt = {
     title: '生成题库',
     targetCount: '目标条数',
     repeatCount: '重复采样',
-    industry: '行业模板',
+    industryHint: '行业：{{industry}}（自动跟随项目档案，不再手动选择模板）',
     intents: '意图覆盖',
     submit: '生成题库',
-    pipeline: '管线：模板展开 → AI 扩写 → 口语化改写 → 竞品同框 → 去重 → 版本化快照',
+    pipeline: '管线：行业问法展开 → AI 扩写 → 口语化改写 → 竞品同框 → 去重 → 版本化快照',
   },
 
   /**

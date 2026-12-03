@@ -17,8 +17,8 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use geo_domain::{
     compliance, dedupe, prompts_from_csv, prompts_to_csv, CompetitorId, CsvImportResult,
-    DedupeReport, GeoError, Industry, IntentCategory, Project, ProjectId, PromptId, PromptItem,
-    PromptSet, PromptSetId, PromptSource, MAX_PROMPT_CHARS, MAX_REPEAT_COUNT,
+    DedupeReport, GeoError, IntentCategory, Project, ProjectId, PromptId, PromptItem, PromptSet,
+    PromptSetId, PromptSource, MAX_PROMPT_CHARS, MAX_REPEAT_COUNT,
 };
 use geo_llm::{chat_json, ChatMessage, ChatRequest, LlmClient, LlmError};
 use geo_store::{
@@ -33,7 +33,7 @@ use crate::services::templates::{
     co_mention_count, colloquial_variants, comparison_prompts, expand_with_context,
     item_from_model, prune_unnamed_competitors, select_items, templates_for, PromptContext,
 };
-use crate::services::{compliance_violation, violation_terms};
+use crate::services::{compliance_violation, generation, violation_terms};
 use crate::state::{AppState, LlmFactory};
 
 /// 目标条数下限：再低就连一轮意图分层都铺不开。
@@ -132,13 +132,15 @@ struct RewritePair {
 }
 
 /// 生成参数。前端可以只给一部分，缺省值取 [`GenerateOptions::default`]。
+///
+/// **行业不在这里**：唯一真值源是项目档案的 `Project::industry`（2026-11-20 修正）。
+/// 曾经的 `industry` 字段允许调用方覆盖行业模板，导致项目加载前的默认值把
+/// 本地生活项目生成成 B2B 制造题库。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GenerateOptions {
     /// 目标条数，20~200。
     pub target_count: u16,
-    /// 用哪套行业模板。
-    pub industry: Industry,
     /// 限定意图；`None` 或空表示七类全要。
     pub intents: Option<Vec<IntentCategory>>,
     /// 每条 prompt 的重复采样次数，1~3。
@@ -149,7 +151,6 @@ impl Default for GenerateOptions {
     fn default() -> Self {
         Self {
             target_count: DEFAULT_TARGET_COUNT,
-            industry: Industry::default(),
             intents: None,
             repeat_count: 1,
         }
@@ -286,7 +287,10 @@ impl PromptService {
         let quota = co_mention_quota(target, context.competitors.len());
 
         let mut notes: Vec<String> = Vec::new();
-        let templates = templates_for(options.industry, &intents);
+        // 2026-11-20：行业一律取项目档案，不再接受调用方传入的「行业模板」参数。
+        // 旧前端在项目加载完成前会把默认值 b2b_manufacturing 传上来，导致本地生活
+        // 项目生成出 B2B 制造问法；行业只能有一个真值源（`Project::industry`）。
+        let templates = templates_for(project.industry, &intents);
         let mut candidates = expand_with_context(&context, &templates);
 
         // 第 2 步：模型按意图分层扩写（不可用即降级）
@@ -931,7 +935,7 @@ fn expansion_prompt(
         },
         category = context.category,
         product = context.product,
-        industry = project.industry.label_zh(),
+        industry = generation::industry_label(project),
         region = if project.region.trim().is_empty() {
             "（未填写）".to_string()
         } else {
@@ -967,6 +971,7 @@ fn rewrite_prompt(inputs: &[&PromptItem]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use geo_domain::Industry;
 
     #[test]
     fn default_options_match_the_documented_target() {

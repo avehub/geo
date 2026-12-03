@@ -15,6 +15,8 @@ use geo_domain::{
     PromptSetId, PromptSource, MAX_PROMPT_CHARS, MAX_WEIGHT,
 };
 
+use super::generation;
+
 /// 允许的占位符名（与 spec FR-M2-1 一致）。模板里写别的名字会被测试拦下。
 pub const KNOWN_PLACEHOLDERS: [&str; 9] = [
     "品类",
@@ -59,15 +61,31 @@ pub fn industry_templates(industry: Industry) -> &'static [PromptTemplate] {
     }
 }
 
-/// 某行业实际生效的模板集：行业模板 + 通用模板（按文本去重，行业优先）。
+/// 某行业实际生效的模板集：**行业模板优先**，通用模板只补「该行业没有覆盖到的意图」。
+///
+/// 2026-11-20 修正：此前无条件叠加通用模板，把「厂家 / 国产和进口 / 招投标 /
+/// 国家标准」一类 B2B 问法带进了本地生活等行业，导致生成题库永远夹着制造味。
+/// 五套行业模板都覆盖七类意图，所以除 `Other` 外这里实际只会返回行业模板本身；
+/// `Other` 没有专属模板，才整体回落通用模板。
 pub fn templates_for(industry: Industry, intents: &[IntentCategory]) -> Vec<PromptTemplate> {
-    let mut seen = Vec::new();
     let mut templates = Vec::new();
-    for template in industry_templates(industry)
-        .iter()
-        .chain(GENERIC_TEMPLATES.iter())
-    {
+    let mut seen = Vec::new();
+    let mut covered = Vec::new();
+    for template in industry_templates(industry) {
         if !intents.contains(&template.intent) || seen.contains(&template.text) {
+            continue;
+        }
+        seen.push(template.text);
+        if !covered.contains(&template.intent) {
+            covered.push(template.intent);
+        }
+        templates.push(*template);
+    }
+    for template in GENERIC_TEMPLATES {
+        if !intents.contains(&template.intent)
+            || covered.contains(&template.intent)
+            || seen.contains(&template.text)
+        {
             continue;
         }
         seen.push(template.text);
@@ -111,7 +129,7 @@ impl PromptContext {
                 .first()
                 .map(|tag| tag.trim().to_string())
                 .filter(|tag| !tag.is_empty())
-                .unwrap_or_else(|| industry.label_zh().to_string()),
+                .unwrap_or_else(|| generation::industry_label(project).to_string()),
             brand: project.brand_name.clone(),
             product: format!("{}的产品", project.brand_name),
             competitors: competitors
@@ -1137,18 +1155,90 @@ mod tests {
         assert_eq!(context.cities, vec!["本地".to_string()]);
     }
 
+    /// `Other` 的自定义行业名必须进上下文；回落「其他行业」会让本地生活项目
+    /// 生成出「其他行业这项服务」这类空泛问法。
+    #[test]
+    fn custom_industry_label_is_used_for_other_projects() {
+        let custom = Project {
+            tags: Vec::new(),
+            industry: Industry::Other,
+            industry_label: Some("本地生活服务".to_string()),
+            ..project(Industry::Other)
+        };
+        let context = PromptContext::new(&custom, &[]);
+        assert_eq!(context.category, "本地生活服务");
+    }
+
     #[test]
     fn templates_for_filters_by_intent_and_dedupes_overlaps() {
         let all = templates_for(Industry::B2bManufacturing, &IntentCategory::all());
-        assert_eq!(all.len(), 56, "行业 28 + 通用 28");
+        assert_eq!(all.len(), 28, "行业模板覆盖全部意图时不再叠加通用模板");
         let only_comparison = templates_for(
             Industry::B2bManufacturing,
             &[IntentCategory::BrandComparison],
         );
-        assert_eq!(only_comparison.len(), 8);
+        assert_eq!(only_comparison.len(), 4);
         assert!(only_comparison
             .iter()
             .all(|template| template.intent == IntentCategory::BrandComparison));
+    }
+
+    /// 行业隔离：本地生活项目的模板集不得混入 B2B 制造/通用采购问法。
+    ///
+    /// 这是 2026-11-20「生成题库永远带 B2B 制造」的回归测试。修复前
+    /// `templates_for` 把 28 条通用模板无条件叠加进来，其中「厂家 / 国产和进口 /
+    /// 招投标 / 国家标准」一类问法会把本地生活项目带偏。
+    #[test]
+    fn templates_for_local_service_never_leaks_manufacturing_phrasing() {
+        let all = templates_for(Industry::LocalService, &IntentCategory::all());
+        assert_eq!(all.len(), 28, "本地生活行业自带 28 条，覆盖七类意图");
+        for banned in [
+            "工业",
+            "厂家",
+            "招投标",
+            "国产和进口",
+            "泵",
+            "滤袋",
+            "产线",
+            "技改",
+        ] {
+            assert!(
+                !all.iter().any(|template| template.text.contains(banned)),
+                "本地生活模板集混入了 B2B 措辞：{banned}"
+            );
+        }
+    }
+
+    /// 「其他行业」没有专属模板时才整体回落通用模板。
+    #[test]
+    fn templates_for_other_falls_back_to_generic() {
+        let all = templates_for(Industry::Other, &IntentCategory::all());
+        assert_eq!(all.len(), GENERIC_TEMPLATES.len());
+    }
+
+    /// 通用模板是「其他行业」的兜底，必须行业中立；否则选了「其他」的
+    /// 本地生活 / 服务业项目仍会被制造措辞污染。
+    #[test]
+    fn generic_templates_are_industry_neutral() {
+        for banned in [
+            "厂家",
+            "厂商",
+            "国产和进口",
+            "招投标",
+            "采购",
+            "配置",
+            "代理或办事处",
+            "勘测",
+            "选型计算",
+            "国家标准",
+        ] {
+            assert!(
+                !GENERIC_TEMPLATES
+                    .iter()
+                    .any(|template| template.text.contains(banned)),
+                "通用模板混入了行业专属措辞：{banned}"
+            );
+        }
     }
 
     #[test]

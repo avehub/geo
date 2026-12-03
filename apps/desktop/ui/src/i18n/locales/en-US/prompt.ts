@@ -12,11 +12,11 @@ const prompt: ResourceBundle['prompt'] = {
     title: 'Generate prompt library',
     targetCount: 'Target count',
     repeatCount: 'Repeat sampling',
-    industry: 'Industry template',
+    industryHint: 'Industry: {{industry}} (follows the project profile; no template picker)',
     intents: 'Intent coverage',
     submit: 'Generate',
     pipeline:
-      'Pipeline: template expansion → AI expansion → colloquial rewriting → competitor pairing → dedupe → versioned snapshot',
+      'Pipeline: industry questions → AI expansion → colloquial rewriting → competitor pairing → dedupe → versioned snapshot',
   },
 
   intents: {

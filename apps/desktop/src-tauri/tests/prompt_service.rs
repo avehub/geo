@@ -6,8 +6,9 @@
 mod support;
 
 use geo_domain::{
-    compliance, dedupe, sample_size_grade, IntentCategory, PromptItem, PromptSource,
-    SampleSizeGrade, DUPLICATE_THRESHOLD, METRIC_SPEC_VERSION, SUFFICIENT_SAMPLE_SIZE,
+    compliance, dedupe, sample_size_grade, CompetitorDraft, Industry, IntentCategory, Language,
+    ProductSpec, ProjectDraft, PromptItem, PromptSource, SampleSizeGrade, DUPLICATE_THRESHOLD,
+    METRIC_SPEC_VERSION, SUFFICIENT_SAMPLE_SIZE,
 };
 use geo_llm::LlmProvider;
 use support::{
@@ -16,7 +17,7 @@ use support::{
 };
 
 use geo_desktop_lib::services::templates::{industry_templates, PromptTemplate, GENERIC_TEMPLATES};
-use geo_desktop_lib::services::{GenerateOptions, PromptDraft, PromptService};
+use geo_desktop_lib::services::{GenerateOptions, ProjectService, PromptDraft, PromptService};
 
 fn service(state: &geo_desktop_lib::state::AppState) -> PromptService {
     PromptService::from_state(state)
@@ -183,6 +184,115 @@ async fn offline_generation_still_reaches_sixty_and_records_the_degradation() {
             .any(|item| item.source == PromptSource::Rewritten),
         "本地口语化改写仍应生效"
     );
+}
+
+/// 2026-11-20 回归：本地生活项目生成题库时，行业必须来自项目档案，
+/// 不能因为前端曾经传过 `industry` 模板选项就混进 B2B 制造问法。
+///
+/// 用离线状态（模型不可用）隔离模板层：此时候选池只来自行业模板 + 本地口语化
+/// + 竞品同框，任何 B2B 措辞都只能来自模板选择错误。
+#[tokio::test]
+async fn local_service_generation_never_leaks_b2b_manufacturing_prompts() {
+    let (state, _server, _secrets) = offline_state().await;
+    let draft = ProjectDraft {
+        brand_name: "洁净到家".to_string(),
+        aliases: vec!["洁净到家家政".to_string()],
+        name: Some("洁净到家 GEO 项目".to_string()),
+        website: Some("https://www.jiejing-daojia.example".to_string()),
+        core_pages: vec![],
+        products: vec![ProductSpec {
+            name: "家电清洗上门服务".to_string(),
+            params: vec!["响应时间 2 小时".to_string(), "师傅持证".to_string()],
+            note: Some("老房改造与空调清洗".to_string()),
+        }],
+        service_scope: Some("上海全城".to_string()),
+        region: Some("上海".to_string()),
+        language: Language::ZhCn,
+        industry: Industry::LocalService,
+        industry_label: None,
+        tags: vec!["家电清洗".to_string(), "空调清洗".to_string()],
+        competitors: vec![
+            CompetitorDraft {
+                name: "净美家政".to_string(),
+                aliases: vec![],
+                website: None,
+                note: None,
+            },
+            CompetitorDraft {
+                name: "阿姨到家".to_string(),
+                aliases: vec![],
+                website: None,
+                note: None,
+            },
+        ],
+    };
+    let project = ProjectService::new(state.pool.clone())
+        .create_draft(&draft, now())
+        .await
+        .expect("建本地生活项目");
+
+    let set = service(&state)
+        .generate(project.id, GenerateOptions::default(), now())
+        .await
+        .expect("本地生活项目必须能离线生成题库");
+
+    assert!(
+        set.items.len() >= SUFFICIENT_SAMPLE_SIZE,
+        "本地生活模板 + 口语化 + 竞品同框应达到 60 条，实际 {}",
+        set.items.len()
+    );
+    // 这些词只属于 B2B 制造/工业品语义，本地生活问法里不应出现。
+    for banned in [
+        "工业",
+        "厂家",
+        "招投标",
+        "国产和进口",
+        "泵",
+        "滤袋",
+        "产线",
+        "技改",
+        "工况",
+        "交期",
+        "备件",
+        "原厂",
+        "小试",
+        "选型",
+    ] {
+        for item in &set.items {
+            assert!(
+                !item.text.contains(banned),
+                "本地生活题库混入 B2B 措辞「{banned}」：{}",
+                item.text
+            );
+        }
+    }
+    assert!(
+        set.items.iter().any(|item| {
+            item.text.contains("上门") || item.text.contains("门店") || item.text.contains("师傅")
+        }),
+        "本地生活题库至少要出现上门/门店/师傅一类问法"
+    );
+
+    // 旧前端载荷仍可能带着 `industry: b2b_manufacturing`。字段已从 DTO 删除，
+    // serde 会忽略它；行业必须以项目档案为准，不能被旧载荷覆盖。
+    let legacy: GenerateOptions = serde_json::from_value(serde_json::json!({
+        "target_count": 80,
+        "industry": "b2b_manufacturing",
+        "intents": null,
+        "repeat_count": 1,
+    }))
+    .expect("旧前端载荷仍应可反序列化（未知字段忽略）");
+    let legacy_set = service(&state)
+        .generate(project.id, legacy, now())
+        .await
+        .expect("旧载荷也必须能生成");
+    for item in &legacy_set.items {
+        assert!(
+            !item.text.contains("工业") && !item.text.contains("厂家"),
+            "旧载荷的 industry 覆盖了项目行业：{}",
+            item.text
+        );
+    }
 }
 
 /// 降级原因会落进 `prompt_sets.notes` 并在 UI 展示，因此上游回显的 Key

@@ -135,6 +135,37 @@ pub fn is_clean(text: &str) -> bool {
     scan(text).is_empty()
 }
 
+/// 脱敏后的占位串。它自身不含任何红线词，因此 [`mask_terms`] 可重复调用。
+pub const MASKED_TERM: &str = "〔已省略〕";
+
+/// 把文本里命中的红线词替换成 [`MASKED_TERM`]，其余内容原样保留。
+///
+/// # 为什么模型输入也要脱敏
+/// 生成 Prompt 里如果直接写出「保证排名 / 第一 / 100%」这类词，部分服务商的内容审核会
+/// 把整次请求判成敏感内容并拒绝，用户看到的是"AI 生成不了"。生成前的系统提示已经改成
+/// 中性合规规则；这个函数再把**动态上下文**（项目档案、实体卡、知识库、已有条目）里的
+/// 残留词替换掉，保证送进模型的文本本身不含红线词。
+///
+/// 词表按长度降序替换：先处理长词，避免「排名第一」被「第一」这类短词切碎后留下残片。
+/// 返回的是**新字符串**，不修改入参；没有命中时与原串逐字相等。
+pub fn mask_terms(text: &str) -> String {
+    let mut terms = active_terms();
+    terms.sort_by(|left, right| {
+        right
+            .chars()
+            .count()
+            .cmp(&left.chars().count())
+            .then_with(|| left.cmp(right))
+    });
+    let mut masked = text.to_string();
+    for term in terms {
+        if masked.contains(&term) {
+            masked = masked.replace(&term, MASKED_TERM);
+        }
+    }
+    masked
+}
+
 /// 命中红线词时返回校验错误，错误信息列出全部命中词（去重）。
 pub fn check(text: &str) -> Result<(), GeoError> {
     let hits = scan(text);
@@ -249,6 +280,25 @@ mod tests {
         assert!(err.user_message().contains("行业第一"));
         assert!(err.user_message().contains("永久"));
         assert!(check("可见度覆盖率 42%").is_ok());
+    }
+
+    #[test]
+    fn mask_terms_removes_every_hit_and_keeps_the_rest() {
+        let text = "宏宇泵业保证排名第一，霸屏全网，效果100%，永久有效。";
+        let masked = mask_terms(text);
+        assert!(scan(&masked).is_empty(), "脱敏后仍有红线词：{masked}");
+        assert!(masked.contains("宏宇泵业"), "{masked}");
+        assert!(masked.contains("效果"), "{masked}");
+        assert!(!masked.contains("保证排名"), "{masked}");
+        assert!(!masked.contains("100%"), "{masked}");
+        assert!(masked.contains(MASKED_TERM), "{masked}");
+    }
+
+    #[test]
+    fn mask_terms_is_idempotent_and_handles_repeated_terms() {
+        let once = mask_terms("霸屏，还是霸屏");
+        assert_eq!(once, format!("{MASKED_TERM}，还是{MASKED_TERM}"));
+        assert_eq!(mask_terms(&once), once);
     }
 
     #[test]

@@ -39,9 +39,8 @@ const EXTRACTION_SYSTEM: &str = "你是品牌信息抽取助手，服务于中�
 price_range、service_regions、cases、differentiators、official_tone、contact，不得增删；\
 3) products 是数组，每项含 name、params（字符串数组）、note（可为 null）；\
 contact 含 phone、email、address，未知填 null；\
-4) 文本里查不到的信息一律留空（空数组或 null），绝对不要猜测或编造；\
-5) 保留原文的数字、型号、单位与资质编号，不要改写；\
-6) 不得使用「保证排名/霸屏/第一/最佳/最优/唯一/顶级/100%/永久」等绝对化用语。";
+4) 文本里查不到的信息一律留空（空数组或 null），不要猜测或编造；\
+5) 保留原文的数字、型号、单位与资质编号，不要改写。";
 
 /// 自动建档服务。
 #[derive(Clone)]
@@ -269,8 +268,12 @@ impl EntityCardService {
             .ok_or_else(|| LlmError::MissingSecret.code().to_string())?;
 
         let client = self.llm.client(config.clone(), &api_key);
+        let system = super::generation::sanitize_for_model(format!(
+            "{EXTRACTION_SYSTEM}\n{}",
+            super::generation::COMPLIANCE_RULE
+        ));
         let request = ChatRequest::new(vec![
-            ChatMessage::system(EXTRACTION_SYSTEM),
+            ChatMessage::system(system),
             ChatMessage::user(extraction_prompt(project, site_text)),
         ])
         .json();
@@ -394,7 +397,7 @@ fn restore_fields(target: &mut EntityFields, source: &EntityFields, fields: &[St
 
 /// 抽取用的用户提示词：品牌背景 + 官网正文。
 fn extraction_prompt(project: &Project, site_text: &str) -> String {
-    format!(
+    super::generation::sanitize_for_model(format!(
         "品牌名：{brand}\n已知别名：{aliases}\n官网：{website}\n服务地域：{region}\n行业：{industry}\n\n\
          以下是该品牌官网若干页面的正文，请据此抽取实体卡 JSON：\n\n{text}",
         brand = project.brand_name,
@@ -407,7 +410,7 @@ fn extraction_prompt(project: &Project, site_text: &str) -> String {
         region = project.region,
         industry = project.industry.label_zh(),
         text = site_text,
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -486,6 +489,41 @@ mod tests {
         assert!(
             source.contains(".with_param(\"value\", domain)"),
             "`invalid_url` 必须配套 `value`（目录登记的配套参数），装用户填的原始串"
+        );
+    }
+
+    /// 自动建档的模型输入同样不得夹带红线词：官网正文里出现时先脱敏再送模型，
+    /// 否则服务商的内容审核可能把整次抽取拒掉。
+    #[test]
+    fn extraction_prompts_have_no_adlaw_terms() {
+        let project = Project {
+            id: ProjectId::new(),
+            name: "宏宇项目".to_string(),
+            brand_name: "宏宇".to_string(),
+            aliases: vec![],
+            website: Some("https://example.com".to_string()),
+            region: "浙江".to_string(),
+            language: geo_domain::Language::ZhCn,
+            industry: geo_domain::Industry::B2bManufacturing,
+            industry_label: None,
+            tags: vec![],
+            status: geo_domain::ProjectStatus::Active,
+            archived_at: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        assert!(
+            geo_domain::compliance::scan(EXTRACTION_SYSTEM).is_empty(),
+            "抽取系统提示含红线词：{EXTRACTION_SYSTEM}"
+        );
+        let prompt = extraction_prompt(&project, "我们保证排名第一，效果100%有效。");
+        assert!(
+            geo_domain::compliance::scan(&prompt).is_empty(),
+            "抽取 Prompt 含红线词：{prompt}"
+        );
+        assert!(
+            prompt.contains(geo_domain::compliance::MASKED_TERM),
+            "官网正文里的红线词应先脱敏：{prompt}"
         );
     }
 }

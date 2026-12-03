@@ -19,7 +19,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::error::IpcError;
-use crate::services::compliance_violation;
+use crate::services::{compliance_violation, generation};
 use crate::state::{AppState, LlmFactory};
 
 #[derive(Clone)]
@@ -287,19 +287,21 @@ impl ActionService {
             })
             .unwrap_or_else(|| "没有关联处方，按模板直接成文。".to_string());
         let sections = template.section_keys.join(" / ");
-        let prompt = format!(
+        let prompt =
+            generation::sanitize_for_model(format!(
             "企业：{brand}；行业：{industry}；地区：{region}；官网：{website}；产品：{products}\n\
              {action_line}\n\
              模板：{kind}；章节（按此顺序，每节用二级标题）：{sections}。\n\
-             要求：只使用给定信息，不编造资质与数据；不使用“保证排名/第一/最/100%”等绝对化表述；\
-             正文 800~1500 字；只输出 JSON，结构为 {{\"title\":\"...\",\"body_markdown\":\"...\"}}。",
+             要求：只使用给定信息；{rule} 正文 800~1500 字；\
+             只输出 JSON，结构为 {{\"title\":\"...\",\"body_markdown\":\"...\"}}。",
             brand = project.brand_name,
             industry = project.industry.label_zh(),
             region = project.region,
             website = project.website.as_deref().unwrap_or("未填写"),
             products = if products.is_empty() { "未填写" } else { &products },
             kind = template.kind.as_str(),
-        );
+            rule = generation::COMPLIANCE_RULE,
+        ));
         let request = ChatRequest::new(vec![
             ChatMessage::system("你是 GEO 内容编辑，只输出 JSON，不输出解释。"),
             ChatMessage::user(prompt),

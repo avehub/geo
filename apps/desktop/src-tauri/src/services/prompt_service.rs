@@ -427,7 +427,7 @@ impl PromptService {
     ) -> Result<Vec<PromptItem>, IpcError> {
         let client = self.client().await?;
         let request = ChatRequest::new(vec![
-            ChatMessage::system(EXPANSION_SYSTEM),
+            ChatMessage::system(expansion_system()),
             ChatMessage::user(expansion_prompt(
                 project, context, intents, existing, grounding,
             )),
@@ -477,7 +477,7 @@ impl PromptService {
         }
         let client = self.client().await?;
         let request = ChatRequest::new(vec![
-            ChatMessage::system(REWRITE_SYSTEM),
+            ChatMessage::system(rewrite_system()),
             ChatMessage::user(rewrite_prompt(&inputs)),
         ])
         .json();
@@ -876,25 +876,34 @@ fn ascii_json(value: &serde_json::Value) -> String {
     out
 }
 
-const EXPANSION_SYSTEM: &str =
-    "你是中国企业内容营销团队的搜索意图专家，熟悉用户在 AI 问答与搜索里的真实问法。\
+fn expansion_system() -> String {
+    format!(
+        "你是中国企业内容营销团队的搜索意图专家，熟悉用户在 AI 问答与搜索里的真实问法。\
 用户会给你一个品牌档案与已经生成的一部分 prompt，你要按意图分层补充新的中文 prompt。\
 规则：1) 只输出 JSON 数组本体，不要 Markdown 代码块、不要解释文字；\
-2) 数组每项是 {\"text\": \"...\", \"intent\": \"...\"}，intent 只能取 \
+2) 数组每项是 {{\"text\": \"...\", \"intent\": \"...\"}}，intent 只能取 \
 category_awareness、purchase_recommendation、brand_comparison、pricing_plan、\
 local_service、after_sales_reputation、professional_long_tail；\
 3) text 是真实用户会敲进搜索框的问法，口语、具体、带场景或参数，长度 12~40 字；\
 4) 不要重复已经给出的 prompt，也不要只改标点或换一个近义词；\
-5) 不得出现「保证排名/霸屏/第一/最佳/最优/唯一/顶级/100%/永久」等绝对化用语；\
-6) 只写问法，不要写答案，也不要编造该品牌没有的资质、案例或数据。";
+5) {rule}；\
+6) 只写问法，不要写答案，也不要编造该品牌没有的资质、案例或数据。",
+        rule = generation::COMPLIANCE_RULE,
+    )
+}
 
-const REWRITE_SYSTEM: &str = "你是中文口语化改写助手。\
+fn rewrite_system() -> String {
+    format!(
+        "你是中文口语化改写助手。\
 用户会给你一批书面化的 prompt，你要把它们改写成真实用户在群里、在搜索框里会问的说法。\
 规则：1) 只输出 JSON 数组本体，不要 Markdown 代码块、不要解释文字；\
-2) 数组每项是 {\"original\": \"...\", \"rewritten\": \"...\"}，original 必须原样回抄输入句子；\
+2) 数组每项是 {{\"original\": \"...\", \"rewritten\": \"...\"}}，original 必须原样回抄输入句子；\
 3) 改写后保留品牌名、竞品名、型号、数字与地域，不得改变原意；\
 4) 允许使用「哪个好、靠谱吗、多少钱、是不是智商税、怎么选」这类口语，长度 12~40 字；\
-5) 不得出现「保证排名/霸屏/第一/最佳/最优/唯一/顶级/100%/永久」等绝对化用语。";
+5) {rule}。",
+        rule = generation::COMPLIANCE_RULE,
+    )
+}
 
 fn expansion_prompt(
     project: &Project,
@@ -920,7 +929,7 @@ fn expansion_prompt(
         .take(MAX_REWRITE_INPUTS)
         .map(|item| format!("- {}", item.text))
         .collect();
-    format!(
+    generation::sanitize_for_model(format!(
         "品牌：{brand}\n别名：{aliases}\n品类：{category}\n代表产品：{product}\n\
          行业：{industry}\n服务地域：{region}\n竞品：{competitors}\n\n\
          {grounding}\n\n\
@@ -953,7 +962,7 @@ fn expansion_prompt(
             samples.join("\n")
         },
         grounding = grounding.render(),
-    )
+    ))
 }
 
 fn rewrite_prompt(inputs: &[&PromptItem]) -> String {
@@ -961,11 +970,11 @@ fn rewrite_prompt(inputs: &[&PromptItem]) -> String {
         .iter()
         .map(|item| format!("- {}", item.text))
         .collect();
-    format!(
+    generation::sanitize_for_model(format!(
         "请把下面 {} 条 prompt 改写成口语化问法，只输出 JSON 数组：\n{}",
         inputs.len(),
         lines.join("\n")
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -1254,6 +1263,70 @@ mod tests {
         assert!(prompt.contains("【品牌事实（实体卡）】"), "{prompt}");
         assert!(prompt.contains("引用规则"), "{prompt}");
         assert!(prompt.contains("品牌：宏宇"), "{prompt}");
+    }
+
+    #[test]
+    fn generation_system_prompts_are_free_of_adlaw_terms() {
+        for text in [expansion_system(), rewrite_system()] {
+            assert!(
+                compliance::scan(&text).is_empty(),
+                "系统提示含红线词：{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn expansion_and_rewrite_prompts_mask_adlaw_terms() {
+        let mut project = Project {
+            id: ProjectId::new(),
+            name: "宏宇项目".to_string(),
+            brand_name: "保证排名".to_string(),
+            aliases: vec!["宏宇环保".to_string()],
+            website: Some("https://example.com".to_string()),
+            region: "浙江".to_string(),
+            language: geo_domain::Language::ZhCn,
+            industry: Industry::B2bManufacturing,
+            industry_label: None,
+            tags: vec!["水泵".to_string()],
+            status: geo_domain::ProjectStatus::Active,
+            archived_at: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let context = PromptContext::new(&project, &[]);
+        let grounding = geo_domain::Grounding::build(geo_domain::GroundingInput {
+            project: &project,
+            card: None,
+            entries: &[],
+            modules: &[],
+            focus: &[],
+            budget: geo_domain::GroundingBudget::default(),
+        });
+        let prompt = expansion_prompt(
+            &project,
+            &context,
+            &[IntentCategory::CategoryAwareness],
+            &[],
+            &grounding,
+        );
+        assert!(compliance::scan(&prompt).is_empty(), "{prompt}");
+        assert!(
+            prompt.contains(geo_domain::compliance::MASKED_TERM),
+            "{prompt}"
+        );
+
+        project.brand_name = "宏宇".to_string();
+        let item = PromptItem::new(
+            PromptSetId::default(),
+            "保证排名第一",
+            IntentCategory::CategoryAwareness,
+        );
+        let rewrite = rewrite_prompt(&[&item]);
+        assert!(compliance::scan(&rewrite).is_empty(), "{rewrite}");
+        assert!(
+            rewrite.contains(geo_domain::compliance::MASKED_TERM),
+            "{rewrite}"
+        );
     }
 
     #[test]

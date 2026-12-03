@@ -23,7 +23,7 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use crate::error::IpcError;
-use crate::services::compliance_violation;
+use crate::services::{compliance_violation, generation};
 use crate::state::{AppState, LlmFactory};
 
 #[derive(Clone)]
@@ -160,14 +160,14 @@ impl SitePatchService {
             .map(|kind| kind.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        let prompt = format!(
+        let prompt = generation::sanitize_for_model(format!(
             "企业：{brand}；行业：{industry}；官网：{website}；产品：{products}\n\
              站点平台：{platform}\n\
              处方：{title}；依据：{rationale}；交付物：{deliverable}\n\
              请生成以下类型的站点补丁草案：{kinds_text}。\n\
              要求：只输出 JSON，结构为 {{\"items\":[{{\"kind\":\"...\",\"title\":\"...\",\
              \"target_url\":\"/path\",\"target_hint\":null,\"body\":\"...\"}}]}}；\
-             kind 只能取给定值；不要编造资质；不使用“保证排名/第一/最/100%”等绝对化表述。",
+             kind 只能取给定值；{rule}",
             brand = project.brand_name,
             industry = project.industry.label_zh(),
             website = project.website.as_deref().unwrap_or("未填写"),
@@ -179,7 +179,8 @@ impl SitePatchService {
             title = action.title,
             rationale = action.rationale,
             deliverable = action.deliverable,
-        );
+            rule = generation::COMPLIANCE_RULE,
+        ));
         let request = ChatRequest::new(vec![
             ChatMessage::system("你是 GEO 站点工程师，只输出 JSON，不输出解释。"),
             ChatMessage::user(prompt),

@@ -7,7 +7,9 @@ use geo_domain::{
     ProjectId, SiteChannelKind, SitePatchKind, SitePatchStatus,
 };
 use geo_store::DiagnosisRepo;
-use support::{now, openai_response, sample_draft, state_with_bodies};
+use support::{
+    now, openai_response, sample_draft, state_with_bodies, state_with_transport, ScriptedTransport,
+};
 
 use geo_desktop_lib::services::{ActionService, ProjectService, SitePatchService};
 
@@ -83,6 +85,25 @@ async fn content_generate_produces_pending_review_markdown() {
         .expect("看板");
     assert_eq!(board.templates.len(), 7, "内置模板目录");
     assert_eq!(board.contents.len(), 1, "生成物进看板");
+}
+
+#[tokio::test]
+async fn content_generation_prompt_has_no_adlaw_terms() {
+    let transport = ScriptedTransport::new(vec![content_body("问答稿", "## 问题\n\n正文")]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let project_id = seed_board(&state).await;
+    ActionService::from_state(&state)
+        .generate_content(project_id, "tpl-qa-article".to_string(), None)
+        .await
+        .expect("生成文稿");
+
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        geo_domain::compliance::scan(&requests[0].body).is_empty(),
+        "文稿生成 Prompt 含红线词：{}",
+        requests[0].body
+    );
 }
 
 #[tokio::test]
@@ -192,6 +213,30 @@ async fn site_patch_generate_creates_pending_drafts_and_is_idempotent() {
         .await
         .expect("再生成一次");
     assert!(again.is_empty(), "同 kind + target_url 必须跳过");
+}
+
+#[tokio::test]
+async fn site_patch_generation_prompt_has_no_adlaw_terms() {
+    let transport = ScriptedTransport::new(vec![patches_body()]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let project_id = seed_board(&state).await;
+    SitePatchService::from_state(&state)
+        .generate(
+            project_id,
+            "action-1".to_string(),
+            vec![SitePatchKind::LlmsTxt],
+            now(),
+        )
+        .await
+        .expect("生成补丁");
+
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        geo_domain::compliance::scan(&requests[0].body).is_empty(),
+        "补丁生成 Prompt 含红线词：{}",
+        requests[0].body
+    );
 }
 
 #[tokio::test]

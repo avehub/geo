@@ -183,6 +183,17 @@ const project = {
     stageExtracting: '抽取中：正在把网页内容结构化成实体卡字段',
     stageDone: '完成 {{percent}}% 字段，正在打开品牌实体卡',
     emptyUrl: '请先填写官网网址',
+    modelRequired: '自动建档需要先配置模型',
+    modelRequiredHint:
+      '抽取官网字段要调用模型。请先在「设置 → 模型服务商」选择服务商、保存 API Key，并确认配置完整。',
+    modelIssue: {
+      unsupported_protocol: '当前模型协议暂不支持，请改用 OpenAI 兼容协议',
+      missing_base_url: '自定义服务商还没有填接口地址',
+      missing_model: '自定义服务商还没有填模型名',
+      missing_secret: '这个服务商还没有保存 API Key',
+    },
+    goConfigureModel: '去配置模型',
+    continueWithoutModel: '仍然继续',
     failed: '自动建档未成功，请检查网址后重试',
     backToModes: '返回选择录入方式',
     confirmHint: '抽取结果一律是「待确认」，请在实体卡里逐字段核对后改成「官方口径」',

@@ -8,15 +8,17 @@
  * DR-36 的裁定就是"不改命令签名"：真后端没有"只给一个网址就建项"的命令，这一屏是
  * demo 侧把两条既有命令**组合**出来的（差异登记见台账 E-49）。
  *
+ * # 🔴 开跑前先确认模型可用
+ * `entity_card_autobuild` 要调模型把网页正文抽成实体卡。真后端在没 Key / 配置不全时会
+ * **静默降级**成建项资料（FR-M1-2），用户只会看到一堆「待确认」字段，不知道是模型没配。
+ * 因此桌面端在开跑前读一次 `settings_get` + `secret_status`：配置没就绪就提示先去设置，
+ * 用户可以「去配置模型」，也可以明确选择「仍然继续」走降级路径。
+ * demo 运行时没有真实模型调用，跳过这一步。
+ *
  * # 🔴 三段进度是**演出**，不是状态机的副产品
  * `抓取中` → `抽取中` → `完成 N% 字段`。真后端抓一个站要几十秒，所以"等待形态"本身就是
  * 这轮要验收的东西；demo 里两条命令几十毫秒就回来了，一步跳完等于把要验收的东西跳掉了。
  * 于是每段给一个**最短停留**（`STAGE_MIN_MS`），与命令的真实耗时取较晚者。
- *
- * # 🔴 演示提示全程常驻
- * demo 不联网、不真抓网页、抽取结果是种子里的预置数据（AGENTS 规则 2 / 9）。这句话在
- * 开跑前、跑动中、失败后都在——只在结束时冒出来的话，走查的人会以为刚才真抓了站点。
- * 与 M3「不采集」、M4「不跑模型」同一口径。
  *
  * # 🔴 抽取失败要**回滚**刚建的项目
  * 先建后抽的代价：域名非法时项目已经落库了。不删掉，每试一次错网址就在清单里留一个空壳
@@ -29,7 +31,7 @@
  */
 import { useState } from 'react';
 import { Alert, App, Button, Card, Input, Space, Steps, Typography } from 'antd';
-import { ArrowLeftOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, SettingOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +42,7 @@ import * as client from '../api/client';
 import { IpcRequestError } from '../api/client';
 import { runtime } from '../api/runtime';
 import { describeIpcError } from '../api/errors';
+import { modelSetupIssue, type ModelSetupIssue } from '../api/model-access';
 import { toProjectDraft } from '../store/wizard-draft';
 
 /** 进度阶段。`idle` 是没有开跑（也是失败后回落的态），不是一个可见的段。 */
@@ -74,6 +77,22 @@ function brandNameFromUrl(raw: string): string {
   }
 }
 
+/**
+ * 读一次当前模型配置，返回第一个阻断原因；读不到就当「未知」放行。
+ *
+ * 放行的理由与后端一致：自动建档在模型不可用时仍会降级建卡，不该因为一次钥匙串读取失败
+ * 就把用户挡在功能外。真正的失败会在 `entity_card_autobuild` 返回后照常处理。
+ */
+async function currentModelIssue(): Promise<ModelSetupIssue | null> {
+  try {
+    const settings = await client.settingsGet();
+    const status = await client.secretStatus(settings.model.provider);
+    return modelSetupIssue(settings, status.configured);
+  } catch {
+    return null;
+  }
+}
+
 export default function AutoBuildProjectPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
@@ -84,17 +103,12 @@ export default function AutoBuildProjectPage() {
   const [stage, setStage] = useState<Stage>('idle');
   const [percent, setPercent] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [modelIssue, setModelIssue] = useState<ModelSetupIssue | null>(null);
+  const [checkingModel, setCheckingModel] = useState(false);
 
-  const busy = stage !== 'idle';
+  const busy = stage !== 'idle' || checkingModel;
 
-  async function start() {
-    const value = url.trim();
-    // 空网址就地拦下：不发任何 IPC（判据在 `AutoBuildProjectPage.test.tsx` ①）。
-    if (value === '') {
-      setLocalError(t('project.autobuild.emptyUrl'));
-      return;
-    }
-
+  async function run(value: string) {
     setLocalError(null);
     setStage('crawling');
     let createdId: string | null = null;
@@ -152,6 +166,48 @@ export default function AutoBuildProjectPage() {
     }
   }
 
+  async function start() {
+    const value = url.trim();
+    // 空网址就地拦下：不发任何 IPC（判据在 `AutoBuildProjectPage.test.tsx` ①）。
+    if (value === '') {
+      setLocalError(t('project.autobuild.emptyUrl'));
+      return;
+    }
+
+    setLocalError(null);
+    setModelIssue(null);
+
+    // demo 不调模型：这条预检只在桌面端有意义（见头注释）。
+    if (runtime === 'tauri') {
+      setCheckingModel(true);
+      try {
+        const issue = await currentModelIssue();
+        if (issue !== null) {
+          setModelIssue(issue);
+          return;
+        }
+      } finally {
+        setCheckingModel(false);
+      }
+    }
+
+    await run(value);
+  }
+
+  /**
+   * 「仍然继续」：跳过模型提醒走降级路径，但仍要重新验一次网址——
+   * 提醒浮出后用户可以继续编辑输入框，空串不该被直接送去建项。
+   */
+  function continueWithoutModel() {
+    const value = url.trim();
+    setModelIssue(null);
+    if (value === '') {
+      setLocalError(t('project.autobuild.emptyUrl'));
+      return;
+    }
+    void run(value);
+  }
+
   const stepIndex = stage === 'crawling' ? 0 : stage === 'extracting' ? 1 : 2;
   const stepStatus = stage === 'done' ? 'finish' : busy ? 'process' : 'wait';
   const stageText =
@@ -197,6 +253,35 @@ export default function AutoBuildProjectPage() {
               </Typography.Paragraph>
             ) : null}
           </div>
+
+          {modelIssue !== null ? (
+            <Alert
+              type="warning"
+              showIcon
+              message={t('project.autobuild.modelRequired')}
+              description={
+                <Space direction="vertical" size={2}>
+                  <span>{t('project.autobuild.modelRequiredHint')}</span>
+                  <span>{t(`project.autobuild.modelIssue.${modelIssue}`)}</span>
+                </Space>
+              }
+              action={
+                <Space direction="vertical" size={8}>
+                  <Button
+                    type="primary"
+                    size="small"
+                    icon={<SettingOutlined aria-hidden />}
+                    onClick={() => navigate('/settings/models')}
+                  >
+                    {t('project.autobuild.goConfigureModel')}
+                  </Button>
+                  <Button size="small" onClick={continueWithoutModel}>
+                    {t('project.autobuild.continueWithoutModel')}
+                  </Button>
+                </Space>
+              }
+            />
+          ) : null}
 
           <Steps
             size="small"

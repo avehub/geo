@@ -37,8 +37,10 @@ const VALID_URL = 'https://demo-brand.example.com';
 const INVALID_URL = 'localhost';
 const EXPECTED_PERCENT = Math.round(SEED_ENTITY_CARDS[0].completeness * 100);
 
-/** 这一屏会碰到的 4 条命令，全部委托给真 demo 后端。 */
+/** 这一屏会碰到的命令，全部委托给真 demo 后端。 */
 const DELEGATED = [
+  'settings_get',
+  'secret_status',
   'project_create',
   'entity_card_autobuild',
   'project_update',
@@ -77,8 +79,10 @@ function doneText(): string {
   return COPY.stageDone.replace('{{percent}}', String(EXPECTED_PERCENT));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   resetDemoDb();
+  // 桌面端开跑前会查模型：默认给当前服务商预置一把 Key，走「配置齐全」的主路径。
+  await demoInvoke('secret_set', { provider: 'deep_seek', value: 'demo-test-key' });
   stubRealDemoBackend();
 });
 
@@ -160,6 +164,40 @@ describe('AutoBuildProjectPage · 填网址自动采集（spec §7）', () => {
     expect(getDemoDb().projects.find((row) => row.id === newProjectId)?.name).toBe(
       SEED_ENTITY_CARDS[0].fields.standard_name,
     );
+  });
+
+  it('⑥ 模型未配置：先提醒去设置，不发建项命令；明确选择继续后仍可走降级路径', async () => {
+    await demoInvoke('secret_delete', { provider: 'deep_seek' });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByPlaceholderText(COPY.urlPlaceholder), VALID_URL);
+    await user.click(screen.getByRole('button', { name: COPY.start }));
+
+    expect(await screen.findByText(COPY.modelRequired)).toBeInTheDocument();
+    expect(screen.getByText(COPY.modelIssue.missing_secret)).toBeInTheDocument();
+    // 提醒阶段不许偷偷建项
+    expect(mockInvoke.callsOf('project_create')).toHaveLength(0);
+    expect(screen.queryByText(COPY.stageCrawling)).not.toBeInTheDocument();
+
+    // 「去配置模型」落到设置页的模型分段
+    await user.click(screen.getByRole('button', { name: COPY.goConfigureModel }));
+    await waitFor(() => expect(pathname()).toBe('/settings/models'));
+  });
+
+  it('⑦ 模型未配置时可明确选择「仍然继续」，降级路径不被堵死', async () => {
+    await demoInvoke('secret_delete', { provider: 'deep_seek' });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.type(screen.getByPlaceholderText(COPY.urlPlaceholder), VALID_URL);
+    await user.click(screen.getByRole('button', { name: COPY.start }));
+    expect(await screen.findByText(COPY.modelRequired)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: COPY.continueWithoutModel }));
+
+    expect(await screen.findByText(COPY.stageCrawling)).toBeInTheDocument();
+    await waitFor(() => expect(mockInvoke.callsOf('project_create')).toHaveLength(1));
   });
 
   it('返回按钮回到模式选择屏（岔路口不许变成死路）', async () => {

@@ -146,6 +146,17 @@ const project: ResourceBundle['project'] = {
     stageExtracting: 'Extracting page content into entity card fields',
     stageDone: '{{percent}}% of fields filled. Opening the entity card',
     emptyUrl: 'Enter the website URL first',
+    modelRequired: 'Configure a model before auto-build',
+    modelRequiredHint:
+      'Extracting fields from the website calls the model. Choose a provider under Settings → Model providers, save an API key, and make sure the configuration is complete.',
+    modelIssue: {
+      unsupported_protocol: 'This protocol is not supported yet; switch to OpenAI-compatible.',
+      missing_base_url: 'The custom provider has no API base URL yet.',
+      missing_model: 'The custom provider has no model name yet.',
+      missing_secret: 'No API key has been saved for this provider yet.',
+    },
+    goConfigureModel: 'Open model settings',
+    continueWithoutModel: 'Continue anyway',
     failed: 'Auto-build did not succeed. Check the URL and try again.',
     backToModes: 'Back to the entry choices',
     confirmHint:

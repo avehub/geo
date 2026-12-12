@@ -71,6 +71,17 @@ beforeEach(() => {
 });
 
 describe('OverviewPage · 默认落在最近有结论的一轮', () => {
+  it('页头提供「编辑项目」入口，打开项目资料弹窗', async () => {
+    renderPage();
+    await waitLoaded();
+
+    const edit = screen.getByRole('button', { name: /编辑项目/ });
+    expect(edit).toBeEnabled();
+    await userEvent.click(edit);
+
+    expect(await screen.findByRole('dialog', { name: '编辑项目资料' })).toBeInTheDocument();
+  });
+
   it('四个头号 KPI、环比、区间与样本量一次到位', async () => {
     renderPage();
     await waitLoaded();

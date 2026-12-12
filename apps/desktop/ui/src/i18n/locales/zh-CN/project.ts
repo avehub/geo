@@ -237,6 +237,27 @@ const project = {
     deleteConfirmContent: '项目下的实体卡、竞品、资产与 prompt 题库都会一并删除，且不可恢复。',
   },
 
+  /**
+   * 项目资料编辑（项目列表 / 项目概览共用，2026-12-12）。
+   *
+   * 行业默认值 `b2b_manufacturing` 是建项契约的兜底，不是对官网内容的识别结果；
+   * 自动采集只带品牌与网址，因此这里必须允许事后修正行业。改完只影响**之后**生成的题库。
+   */
+  edit: {
+    entry: '编辑项目',
+    title: '编辑项目资料',
+    description:
+      '行业决定后续生成题库时使用的模板；修改后新生成的题库按新行业产出，已生成的题库不受影响。',
+    industryHint: '题库模板库按这里选择的行业读取，请按项目实际业务选择。',
+    saved: '项目「{{name}}」已更新',
+    save: '保存',
+    failed: '保存失败',
+    nameRequired: '请输入项目名',
+    brandRequired: '请输入品牌名',
+    industryRequired: '请选择行业',
+    regionRequired: '请输入服务地域',
+  },
+
   table: {
     name: '项目名',
     brand: '品牌：{{brand}}',
@@ -258,6 +279,7 @@ const project = {
     archive: '归档',
     unarchive: '取消归档',
     export: '导出',
+    edit: '编辑',
     deleteHint: '删除后不可恢复',
     empty: '还没有项目，点右上角「新建项目」开始',
   },

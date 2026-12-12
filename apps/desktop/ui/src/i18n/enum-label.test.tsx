@@ -320,6 +320,7 @@ describe('枚举标签 · project.industries（6 个行业）', () => {
       <ProjectTable
         projects={[makeProject({ industry: 'mystery_industry' as Industry, industry_label: null })]}
         onOpenOverview={noop}
+        onEdit={noop}
         onOpenEntityCard={noop}
         onOpenPrompts={noop}
         onToggleArchive={noop}

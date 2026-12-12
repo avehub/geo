@@ -28,6 +28,7 @@ export interface ProjectTableProps {
   loading?: boolean;
   /** P2-01：项目名可点 → 概览。归档项目在侧栏/切换器里不可达，这是它唯一的打开入口。 */
   onOpenOverview: (project: Project) => void;
+  onEdit: (project: Project) => void;
   onOpenEntityCard: (project: Project) => void;
   onOpenPrompts: (project: Project) => void;
   onToggleArchive: (project: Project) => void;
@@ -63,6 +64,7 @@ export default function ProjectTable({
   projects,
   loading = false,
   onOpenOverview,
+  onEdit,
   onOpenEntityCard,
   onOpenPrompts,
   onToggleArchive,
@@ -209,6 +211,7 @@ export default function ProjectTable({
             trigger={['click']}
             menu={{
               items: [
+                { key: 'edit', label: t('project.table.edit'), onClick: () => onEdit(project) },
                 { key: 'entity', label: t('project.table.openEntityCard'), onClick: () => onOpenEntityCard(project) },
                 { key: 'prompts', label: t('project.table.openPrompts'), onClick: () => onOpenPrompts(project) },
                 { type: 'divider' },

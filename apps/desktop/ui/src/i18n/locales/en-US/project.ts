@@ -194,6 +194,22 @@ const project: ResourceBundle['project'] = {
       'The entity card, competitors, assets and prompt library under this project are deleted with it. This cannot be undone.',
   },
 
+  /** Project details editor shared by the project list and the overview page. */
+  edit: {
+    entry: 'Edit project',
+    title: 'Edit project details',
+    description:
+      'The industry decides which template library future prompt sets use. New prompt sets follow the updated industry; existing ones are unchanged.',
+    industryHint: 'Prompt templates are read from the industry selected here; choose the closest fit for the business.',
+    saved: 'Project “{{name}}” updated',
+    save: 'Save',
+    failed: 'Save failed',
+    nameRequired: 'Enter the project name',
+    brandRequired: 'Enter the brand name',
+    industryRequired: 'Select an industry',
+    regionRequired: 'Enter the service region',
+  },
+
   table: {
     name: 'Project',
     brand: 'Brand: {{brand}}',
@@ -214,6 +230,7 @@ const project: ResourceBundle['project'] = {
     archive: 'Archive',
     unarchive: 'Unarchive',
     export: 'Export',
+    edit: 'Edit',
     deleteHint: 'This cannot be undone',
     empty: 'No projects yet. Use “New project” in the top-right corner to start.',
   },

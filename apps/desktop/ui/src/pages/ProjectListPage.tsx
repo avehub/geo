@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import * as client from '../api/client';
 import { describeIpcError } from '../api/errors';
 import type { Project, ProjectFilter } from '../api/types';
+import ProjectEditModal from '../components/ProjectEditModal';
 import ProjectTable, { type ProjectExportKind } from '../components/ProjectTable';
 import PageHeader from '../components/ui/PageHeader';
 import SectionCard from '../components/ui/SectionCard';
@@ -22,6 +23,7 @@ export default function ProjectListPage() {
 
   const [query, setQuery] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [editing, setEditing] = useState<Project | null>(null);
 
   const filter = useMemo<ProjectFilter>(
     () => ({ query: query.trim() === '' ? null : query.trim(), include_archived: includeArchived }),
@@ -183,6 +185,7 @@ export default function ProjectListPage() {
           projects={listQuery.data ?? []}
           loading={listQuery.isPending || listQuery.isFetching}
           onOpenOverview={(project) => navigate(`/projects/${project.id}/overview`)}
+          onEdit={setEditing}
           onOpenEntityCard={(project) => navigate(`/projects/${project.id}/entity-card`)}
           onOpenPrompts={(project) => navigate(`/projects/${project.id}/prompts`)}
           onToggleArchive={(project) =>
@@ -193,6 +196,12 @@ export default function ProjectListPage() {
           onTagsChange={(project, tags) => tagsMutation.mutate({ project, tags })}
         />
       </SectionCard>
+
+      <ProjectEditModal
+        open={editing !== null}
+        project={editing}
+        onClose={() => setEditing(null)}
+      />
     </div>
   );
 }

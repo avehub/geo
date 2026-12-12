@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, Card, Col, Empty, Row, Select, Space, Tag, Typography } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { EditOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -27,8 +27,10 @@ import type {
   DiagnosisOverview,
   EngineScore,
   FactCheckBoard,
+  Project,
 } from '../api/types';
 import OverviewActionsCard from '../components/OverviewActionsCard';
+import ProjectEditModal from '../components/ProjectEditModal';
 import OverviewAnchorCard from '../components/OverviewAnchorCard';
 import OverviewCompetitorsCard from '../components/OverviewCompetitorsCard';
 import OverviewDeliveryCard from '../components/OverviewDeliveryCard';
@@ -72,6 +74,7 @@ export default function OverviewPage() {
   const { t } = useTranslation();
 
   const [roundId, setRoundId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Project | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ['project-detail', projectId],
@@ -273,6 +276,15 @@ export default function OverviewPage() {
               }
               label={t('overview.methodology.title')}
             />
+            <Button
+              icon={<EditOutlined />}
+              disabled={project === null}
+              onClick={() => {
+                if (project !== null) setEditing(project);
+              }}
+            >
+              {t('project.edit.entry')}
+            </Button>
             <Button icon={<ReloadOutlined />} onClick={refresh}>
               {t('common.refresh')}
             </Button>
@@ -492,6 +504,11 @@ export default function OverviewPage() {
         </Row>
       )}
 
+      <ProjectEditModal
+        open={editing !== null}
+        project={editing}
+        onClose={() => setEditing(null)}
+      />
     </div>
   );
 }

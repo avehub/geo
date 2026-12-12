@@ -489,4 +489,27 @@ describe('ProjectListPage · B-3 demo 后端转发（逐命令 stubAlways 闭包
 
     await waitFor(() => expect(pathname()).toBe('/projects/p-archived/overview'));
   });
+
+  it('行内「更多 → 编辑项目」可改行业，保存走 project_update', async () => {
+    stubList();
+    mockInvoke.stubAlways('project_update', (args) => args.project);
+    const user = userEvent.setup();
+    renderWithProviders(<ProjectListPage />);
+    await screen.findByText('宏宇泵业 GEO');
+
+    const row = screen.getByText('宏宇泵业 GEO').closest('tr') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: '更多' }));
+    await clickClickableMenuItem(user, /^编\s*辑$/);
+
+    expect(await screen.findByRole('dialog', { name: '编辑项目资料' })).toBeInTheDocument();
+    await user.click(screen.getByText('企业服务/SaaS'));
+    await user.click(screen.getByRole('button', { name: /保\s*存/ }));
+
+    await waitFor(() => expect(mockInvoke.callsOf('project_update')).toHaveLength(1));
+    expect(mockInvoke.lastArgsOf('project_update')!.project).toMatchObject({
+      id: 'p-hongyu',
+      industry: 'enterprise_saas',
+      industry_label: null,
+    });
+  });
 });

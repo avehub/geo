@@ -44,10 +44,18 @@ import type {
   UsageBoard,
 } from '../../api/types';
 import { COLLECTION_STATUS_VALUES, ENGINE_VALUES } from '../../api/types';
+import { ENGINE_ACCESS } from '../../api/engine-access';
 import { SEED_ENGINE_RUNS, SEED_USAGE_BOARD } from '../seed/collection-rounds';
 import { SEED_RETRY_OUTCOMES } from '../seed/collection-records-retest';
 import { SEED_RETRY_INSIGHTS } from '../seed/insights';
-import { asNumber, asRecord, asString, cleanOptional, requireProject } from './shared';
+import {
+  asNumber,
+  asRecord,
+  asString,
+  asStringList,
+  cleanOptional,
+  requireProject,
+} from './shared';
 
 /** 关键题目的重复采样次数上限（产品定义 §3.5：1/2/3）。 */
 const REPEAT_LIMIT = 3;
@@ -260,6 +268,21 @@ export const collectionTaskRetry: DemoHandler = (args) => {
     throw demoError('state/conflict', { reason: 'not_allowed', value: task.status });
   }
 
+  // 接入没做完就重跑 ⇒ **仍然失败**（真后端 `secret_for_provider` 取不到 Key 回 LoginRequired 的
+  // 演示镜像）：只认 api_key 引擎里 `failure_reason === 'login_required'` 的任务，其余失败原因
+  // （rate_limited / timeout / blocked…）照走预置成功产物，既有的「重跑 → 证据出现」走查不变。
+  // 元宝是 browser_login：扫码登录态无法在本机校验，不在这里预判。
+  const access = ENGINE_ACCESS[task.engine];
+  if (task.failure_reason === 'login_required' && access.kind === 'api_key') {
+    const missingKey = access.providers.some(
+      (provider) => db.secrets.find((row) => row.provider === provider)?.configured !== true,
+    );
+    if (missingKey) {
+      task.attempt += 1;
+      return structuredClone(task);
+    }
+  }
+
   const record = SEED_RETRY_OUTCOMES[taskId];
   if (!record) {
     throw demoError('state/conflict', { reason: 'not_allowed', value: 'no_demo_outcome' });
@@ -282,6 +305,50 @@ export const collectionTaskRetry: DemoHandler = (args) => {
   task.latency_ms = record.latency_ms;
 
   return structuredClone(task);
+};
+
+/**
+ * `collection_task_delete`：批量删除队列任务（2026-12-12，第 122 条命令）。
+ *
+ * 契约与 Rust 侧逐字对齐（`services/collection_service.rs::delete_tasks`）：
+ * - 空清单 ⇒ `validation/failed` + `{field:'task_ids', reason:'empty'}`；
+ * - id 认不出 / 任务不属于该项目 ⇒ `validation/failed` + `{field:'task_ids', reason:'invalid_id', value:<id>}`
+ *   （M3–M7 实体没有自己的 `*_not_found` 码，照本文件头的既有口径走 `invalid_id`）；
+ * - `queued` / `running` ⇒ `state/conflict` + `{reason:'not_allowed', value:<status>}`
+ *   （删在跑的任务会把执行中的轮次掏空）；终态（succeeded / failed / skipped）都可删。
+ * - 返回删除数（输入去重后）；**不级联删证据**：`collectionRecords` / `insights` 原样保留，
+ *   证据表按轮次取数，删任务不等于删历史证据。
+ *
+ * 🔴 轮次聚合（completed / failed / success_rate）**不重算**：与 `collection_task_retry` 同一条
+ * demo 边界（AGENTS 规则 9），种子里的静态值就是演示口径。
+ */
+export const collectionTaskDelete: DemoHandler = (args) => {
+  const db = getDemoDb();
+  const projectId = asString(args.project_id);
+  requireProject(db, projectId);
+
+  const ids = asStringList(args.task_ids).filter((id, index, all) => all.indexOf(id) === index);
+  if (ids.length === 0) {
+    throw demoError('validation/failed', { field: 'task_ids', reason: 'empty' });
+  }
+  for (const id of ids) {
+    const task = taskById(db, id);
+    const round = task === undefined ? undefined : roundById(db, task.round_id);
+    if (task === undefined || round?.project_id !== projectId) unknownId('task_ids', id);
+    if (task.status === 'queued' || task.status === 'running') {
+      throw demoError('state/conflict', { reason: 'not_allowed', value: task.status });
+    }
+  }
+
+  let deleted = 0;
+  for (const id of ids) {
+    const index = db.collectionTasks.findIndex((entry) => entry.id === id);
+    if (index >= 0) {
+      db.collectionTasks.splice(index, 1);
+      deleted += 1;
+    }
+  }
+  return deleted;
 };
 
 /** `collection_record_list`：一轮的证据列表行（带筛选）。 */

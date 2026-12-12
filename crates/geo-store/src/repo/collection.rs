@@ -7,7 +7,7 @@ use geo_domain::{
     CollectionTask, EngineChannel, EngineId, EngineRun, FailureReason, IntentCategory, RoundStatus,
     SampleSizeGrade, Sentiment, SourceType,
 };
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
 
 use crate::codec;
 use crate::error::StoreError;
@@ -441,6 +441,25 @@ impl CollectionRepo {
         .execute(&self.pool)
         .await?;
         crate::repo::require_found(result.rows_affected(), "collection_task", &task.id)
+    }
+
+    /// 批量删除队列任务，返回实际删掉的行数（认不出的 id 不计入，天然幂等）。
+    ///
+    /// 🔴 只删 `collection_tasks` 自己那一行：`collection_records` / `collection_citations`
+    /// 是证据，按轮次留档、不跟着任务级联（`record_id` 上也没有外键约束）。
+    /// 占位符按 `ids` 长度用 `QueryBuilder` 拼，值一律绑定，不拼字符串。
+    pub async fn delete_tasks(&self, ids: &[String]) -> Result<usize, StoreError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut builder = QueryBuilder::<Sqlite>::new("DELETE FROM collection_tasks WHERE id IN (");
+        let mut separated = builder.separated(", ");
+        for id in ids {
+            separated.push_bind(id);
+        }
+        separated.push_unseparated(")");
+        let affected = builder.build().execute(&self.pool).await?.rows_affected();
+        Ok(usize::try_from(affected).unwrap_or(usize::MAX))
     }
 
     pub async fn upsert_engine_run(

@@ -1,5 +1,5 @@
 /**
- * M3 多引擎采集的 IPC wrapper（7 条命令）。
+ * M3 多引擎采集的 IPC wrapper（8 条命令）。
  *
  * 与 `client.ts` 同族：组件只调这里的具名函数，**不许**直接 `call` / `invoke`。
  * 拆出单独一个模块是因为 `client.ts` 已经接近「单文件约 400 行就拆分」的上限
@@ -34,6 +34,15 @@ export const collectionStart = (projectId: string, options: CollectionStartOptio
 /** 重跑一条失败任务（demo 里推入一条预置证据）。 */
 export const collectionTaskRetry = (taskId: string) =>
   call<CollectionTask>('collection_task_retry', { task_id: taskId });
+
+/**
+ * 批量删除队列任务（返回删除数）。
+ *
+ * 终态三档（succeeded / failed / skipped）可删；queued / running 由后端拒（`state/conflict`）。
+ * 证据记录**不级联删**（records / citations 保留）；Rust 侧删后对受影响轮次重算口径。
+ */
+export const collectionTaskDelete = (projectId: string, taskIds: string[]) =>
+  call<number>('collection_task_delete', { project_id: projectId, task_ids: taskIds });
 
 /**
  * 打开某个引擎的纯登录窗口（当前只有元宝）。

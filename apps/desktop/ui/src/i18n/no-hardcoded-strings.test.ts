@@ -625,8 +625,9 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     // 拆出 `ArticleReviewPanel` / `ArticleSchedulePanel` / `ArticleWorkspaceTabs` ⇒ 净 +1 个 .tsx。
     // 2026-12-02 站长数据删自动采集卡 `AutoCollectStatusCard.tsx` ⇒ 再 −1 个 .tsx。
     // 2026-12-12 项目资料编辑弹窗 `ProjectEditModal.tsx` ⇒ .tsx +1。
-    expect(paths).toHaveLength(113);
-    expect(paths.filter((path) => path.endsWith('.tsx'))).toHaveLength(102);
+    // 2026-12-12 采集页任务队列拆出 `CollectionTaskTable.tsx`（分页 / 多选 / 批量删除入口）⇒ .tsx +1。
+    expect(paths).toHaveLength(114);
+    expect(paths.filter((path) => path.endsWith('.tsx'))).toHaveLength(103);
     expect(paths).toContain('../components/SideNav.tsx');
     expect(paths).toContain('../components/LibraryReferenceModal.tsx');
     expect(paths).toContain('../components/KbModulePanels.tsx');
@@ -686,9 +687,9 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     ]);
   });
 
-  it('B-1 · 抽取面 = components(113) + pages(29) + App.tsx + main.tsx，且不含 api/', () => {
+  it('B-1 · 抽取面 = components(114) + pages(29) + App.tsx + main.tsx，且不含 api/', () => {
     const paths = Object.keys(EXTRACTION_SOURCES);
-    expect(paths).toHaveLength(144);
+    expect(paths).toHaveLength(145);
     expect(paths.filter((path) => path.startsWith('../api/'))).toEqual([]);
     expect(paths.filter((path) => EXTRACTION_ROOTS.some((root) => !path.startsWith(root))).length)
       .toBeGreaterThan(0);

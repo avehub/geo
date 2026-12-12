@@ -135,8 +135,17 @@ const collection = {
     retry: '重跑',
     loginAndRetry: '登录并重跑',
     retryOk: '重跑完成，证据与解析结果已入库',
+    // 🔴 重跑**不等于**成功：接入没修好时后端回的任务仍是 failed（只把 attempt +1）。
+    // 这一句必须带原因，否则界面会出现「提示成功 + 状态还是失败」的自相矛盾。
+    retryFailed: '重跑结束，但任务仍为失败：{{reason}}',
     retryUnavailable: '演示数据未收录这条任务的重跑结果',
     viewRecord: '看证据',
+    // 批量删除（`collection_task_delete`）：排队中 / 进行中的任务由后端拒删，界面上直接勾不动。
+    deleteSelected: '删除所选（{{count}}）',
+    deleteConfirmTitle: '删除所选任务',
+    deleteConfirmContent:
+      '将删除 {{count}} 条任务，操作不可恢复；已入库的证据与解析结果仍保留在证据表中。排队中 / 进行中的任务不可删除。',
+    deleteOk: '已删除 {{count}} 条任务',
     empty: '这一轮还没有任务。',
   },
 

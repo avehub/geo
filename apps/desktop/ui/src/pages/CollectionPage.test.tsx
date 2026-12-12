@@ -13,6 +13,15 @@
  * - 🔴 三句必须显示的口径说明（样本子集 / 静态值 / 演示不真跑）都在页面上；
  * - 失败任务能就地重跑并长出「看证据」入口；
  * - 排一轮之后界面切到新轮次，停在「排队中」且队列与引擎汇总都是空的。
+ *
+ * # 2026-12-12 补的四件事（任务队列三改 + 两个报障）
+ * - **分页**：一轮任务多于 20 条时按 20 条一页切开，翻页只换表格里的行；
+ * - **多选 + 批量删除**：`rowSelection` 勾终态任务 → 卡片右上「删除所选（N）」→
+ *   `modal.confirm` → `collection_task_delete`；排队中 / 进行中的行勾不动（后端也会拒删）；
+ * - 🔴 **重跑提示诚实化**：后端回的任务仍可能是 `failed`（Key 没配好时重跑只 +1 次尝试），
+ *   这时必须报「仍为失败 + 原因」而不是「重跑完成」（报障一）；
+ * - 🔴 **登录失败横幅收敛**：横幅的条件里叠了 `engineAccessState`，配好 Key 之后必须消失
+ *   （报障二）；元宝是 `browser_login`，扫码登录态本机校验不了 ⇒ 它的横幅保留到重跑成功。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -21,7 +30,7 @@ import userEvent from '@testing-library/user-event';
 import CollectionPage from './CollectionPage';
 import * as collection from '../api/collection';
 import { IpcRequestError } from '../api/client';
-import { resetDemoDb } from '../demo/db';
+import { getDemoDb, resetDemoDb } from '../demo/db';
 import { SEED_ACTIVE_PROJECT_ID } from '../demo/seed/projects';
 import {
   SEED_BASELINE_ROUND_ID,
@@ -33,6 +42,7 @@ import {
 } from '../demo/seed/collection-rounds';
 import { SEED_COLLECTION_RECORDS } from '../demo/seed/collection-records-retest';
 import { renderAtRoute } from '../test/render';
+import type { CollectionTask } from '../api/types';
 
 // `client.ts` 只从 `./runtime` 取 `runtime` 这一个绑定（照 `en-us-page-residual.test.tsx` 的做法）。
 vi.mock('../api/runtime', () => ({ runtime: 'demo' }));
@@ -95,6 +105,59 @@ async function selectRound(user: ReturnType<typeof userEvent.setup>, roundId: st
 /** 某张表的数据行数（去掉表头那一行）。 */
 function dataRowCount(table: HTMLElement): number {
   return within(table).getAllByRole('row').length - 1;
+}
+
+/**
+ * 造一条合成任务并塞进 demo 库（照 `demo/handlers/collection.test.ts` 的先例：
+ * 结构化克隆种子行，只覆盖要变的那几个字段）。
+ *
+ * ⚠ 默认落在**进行中那轮**（= 页面默认选中）：落在别的轮次就得先切轮次才看得见。
+ */
+function pushTask(overrides: Partial<CollectionTask> & { id: string }): CollectionTask {
+  const task: CollectionTask = {
+    ...structuredClone(SEED_COLLECTION_TASKS[0]),
+    round_id: SEED_LIVE_ROUND_ID,
+    ...overrides,
+  };
+  // 🔴 推进库的是**克隆**：demo handler 会就地改库里那一行（重跑 attempt+1、删除则移除），
+  // 测试手里这份必须停在「点击之前」的样子，否则断言的分母会跟着被测代码一起漂。
+  getDemoDb().collectionTasks.push(structuredClone(task));
+  return task;
+}
+
+/** 任务队列里按题目文案找那一行（找不到回 `undefined`，交给调用方断言）。 */
+function taskRowOf(promptText: string): HTMLElement | undefined {
+  return within(cardOf('任务队列'))
+    .getAllByRole('row')
+    .find((entry) => entry.textContent?.includes(promptText));
+}
+
+/** 行首那个复选框（`rowSelection` 打开后每行第一格就是它）。 */
+function checkboxOf(row: HTMLElement): HTMLInputElement {
+  const box = row.querySelector('input[type="checkbox"]');
+  expect(box, '这一行没有复选框').not.toBeNull();
+  return box as HTMLInputElement;
+}
+
+/**
+ * 分页器里的某个页码项（页码写在 `title` 上，`li` 自己接 click）。
+ *
+ * 🔴 必须**限定在任务队列这张卡里**：证据表也有自己的分页器，全局 `querySelector`
+ * 会拿到两张表里先出现的那个。
+ */
+function pageItemOf(page: number): HTMLElement {
+  const node = cardOf('任务队列').querySelector(`.ant-pagination-item-${page}`);
+  expect(node, `任务队列的分页器里没有第 ${page} 页`).not.toBeNull();
+  return node as HTMLElement;
+}
+
+/** 删除确认弹窗（`modal.confirm`）：照 `KeywordLibraryPage.test.tsx` 的写法取根节点。 */
+async function confirmDialogOf(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const node = document.querySelector('.ant-modal-confirm');
+    expect(node, '删除确认弹窗没出现').not.toBeNull();
+    return node as HTMLElement;
+  });
 }
 
 beforeEach(() => {
@@ -445,5 +508,240 @@ describe('CollectionPage · 证据下钻', () => {
     expect(
       within(drawer).getByText('这条记录没有截图。'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('CollectionPage · 任务队列分页', () => {
+  /** 进行中那轮的种子任务数（8 条）：分页断言都以它为基数，不写死总数。 */
+  const LIVE_SEED_COUNT = SEED_COLLECTION_TASKS.filter(
+    (task) => task.round_id === SEED_LIVE_ROUND_ID,
+  ).length;
+  const EXTRA = 25;
+
+  const PAGE_SIZE = 20;
+  /** 第二页第一条合成任务的序号（第一页被 8 条种子占掉 8 格）。 */
+  const FIRST_ON_PAGE_2 = PAGE_SIZE - LIVE_SEED_COUNT;
+
+  it('超过一页时按 20 条分页：第一页 20 行、第 2 页是剩下的 13 行', async () => {
+    const user = userEvent.setup();
+    // id 补零：`tasksOf` 按 `queued_at` 再按 id 排，不补零时 `…-10` 会排在 `…-2` 前面。
+    for (let index = 0; index < EXTRA; index += 1) {
+      pushTask({
+        id: `demo-task-page-${String(index).padStart(2, '0')}`,
+        prompt_text: `分页走查题目 ${index}`,
+        queued_at: '2026-09-28T01:40:00Z',
+      });
+    }
+    renderPage();
+    await waitLoaded();
+
+    const total = LIVE_SEED_COUNT + EXTRA;
+    expect(total).toBeGreaterThan(PAGE_SIZE);
+    // 第一页只放 20 条（不是把 33 条全铺出来）。
+    expect(dataRowCount(cardOf('任务队列'))).toBe(PAGE_SIZE);
+    // 「每页条数」选择器在（`showSizeChanger`）；它的文案由 ConfigProvider 的 antd locale 给，
+    // 组件里没有自拼任何分页文案。
+    expect(
+      cardOf('任务队列').querySelector('.ant-pagination-options-size-changer'),
+      '分页器里没有每页条数选择器',
+    ).not.toBeNull();
+
+    await user.click(pageItemOf(2));
+
+    await waitFor(() =>
+      expect(dataRowCount(cardOf('任务队列'))).toBe(total - PAGE_SIZE),
+    );
+    // 翻页是**换掉**表格里的行：第一页的题目不在了，第二页的题目上来了。
+    expect(screen.queryByText('分页走查题目 0')).not.toBeInTheDocument();
+    expect(screen.getByText(`分页走查题目 ${FIRST_ON_PAGE_2}`)).toBeInTheDocument();
+    expect(
+      screen.getByText(`分页走查题目 ${EXTRA - 1}`),
+      '最后一条合成任务应该在第 2 页上',
+    ).toBeInTheDocument();
+  });
+});
+
+describe('CollectionPage · 任务队列批量删除', () => {
+  /** 进行中那轮里两条终态失败任务（`blocked` / `transport`）。 */
+  const DELETABLE = SEED_COLLECTION_TASKS.filter(
+    (task) => task.round_id === SEED_LIVE_ROUND_ID && task.status === 'failed',
+  );
+  const LIVE_SEED_COUNT = SEED_COLLECTION_TASKS.filter(
+    (task) => task.round_id === SEED_LIVE_ROUND_ID,
+  ).length;
+
+  it('没勾选时按钮禁用；勾两条失败任务 → 确认 → 成功提示 + 两行从队列消失', async () => {
+    const user = userEvent.setup();
+    expect(DELETABLE).toHaveLength(2);
+    renderPage();
+    await waitLoaded();
+
+    const before = cardOf('任务队列');
+    expect(within(before).getByRole('button', { name: '删除所选（0）' })).toBeDisabled();
+
+    for (const task of DELETABLE) {
+      const row = taskRowOf(task.prompt_text);
+      expect(row, `队列里找不到「${task.prompt_text}」`).toBeDefined();
+      await user.click(checkboxOf(row as HTMLElement));
+    }
+
+    const armed = within(cardOf('任务队列')).getByRole('button', { name: '删除所选（2）' });
+    expect(armed).toBeEnabled();
+    await user.click(armed);
+
+    const dialog = await confirmDialogOf();
+    // antd 的 confirm 把标题渲染多份（`.ant-modal-title` / `.ant-modal-confirm-title`）⇒ 用 all。
+    expect((await within(dialog).findAllByText('删除所选任务')).length).toBeGreaterThan(0);
+    expect(within(dialog).getByText(/将删除 2 条任务，操作不可恢复/)).toBeInTheDocument();
+
+    // antd 给「两个汉字」的按钮插一个空格（可访问名成了 `删 除`）⇒ 只能按正则取。
+    await user.click(within(dialog).getByRole('button', { name: /删\s*除/ }));
+
+    expect(await screen.findByText('已删除 2 条任务')).toBeInTheDocument();
+    await waitFor(() => {
+      const after = cardOf('任务队列');
+      expect(dataRowCount(after)).toBe(LIVE_SEED_COUNT - DELETABLE.length);
+      for (const task of DELETABLE) {
+        expect(within(after).queryByText(task.prompt_text)).toBeNull();
+      }
+    });
+  });
+
+  it('排队中 / 进行中的行勾不动（后端也会以 state/conflict 拒删）', async () => {
+    renderPage();
+    await waitLoaded();
+
+    const queued = SEED_COLLECTION_TASKS.find((task) => task.id === 'demo-task-live-006')!;
+    const running = SEED_COLLECTION_TASKS.find((task) => task.id === 'demo-task-live-002')!;
+    expect(checkboxOf(taskRowOf(queued.prompt_text)!)).toBeDisabled();
+    expect(checkboxOf(taskRowOf(running.prompt_text)!)).toBeDisabled();
+    // 对照：终态那两行是可勾的（否则上面两条 disabled 断言就是永真）。
+    expect(checkboxOf(taskRowOf(DELETABLE[0].prompt_text)!)).toBeEnabled();
+  });
+
+  it('切换轮次会清空已选（不把上一轮的 id 带过去删）', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitLoaded();
+
+    await user.click(checkboxOf(taskRowOf(DELETABLE[0].prompt_text)!));
+    expect(
+      within(cardOf('任务队列')).getByRole('button', { name: '删除所选（1）' }),
+    ).toBeEnabled();
+
+    await selectRound(user, SEED_BASELINE_ROUND_ID);
+
+    await waitFor(() =>
+      expect(
+        within(cardOf('任务队列')).getByRole('button', { name: '删除所选（0）' }),
+      ).toBeDisabled(),
+    );
+  });
+});
+
+describe('CollectionPage · 重跑提示诚实化', () => {
+  /**
+   * 造一条「deepseek + 需要登录」的失败任务：种子里 `login_required` 只有元宝（浏览器通道），
+   * 走不到 demo 后端的接入预检那一支。合成 id **不在** `SEED_RETRY_OUTCOMES` 里 ⇒
+   * 配好 Key 之后重跑会落到 `state/conflict`，所以这里只测「仍失败」这一支。
+   */
+  function pushLoginFailedTask(): CollectionTask {
+    return pushTask({
+      id: 'demo-task-retry-no-key',
+      engine: 'deepseek',
+      channel: 'official_api',
+      status: 'failed',
+      failure_reason: 'login_required',
+      attempt: 1,
+      record_id: null,
+      prompt_text: '还没配 Key 的那条重跑走查',
+    });
+  }
+
+  it('Key 没配好就重跑：提示「仍为失败 + 原因」，行还是失败且 attempt+1', async () => {
+    const user = userEvent.setup();
+    const task = pushLoginFailedTask();
+    // 前置条件：demo 库里 deep_seek 初始未配置（否则走的是另一支）。
+    expect(
+      getDemoDb().secrets.find((row) => row.provider === 'deep_seek')?.configured,
+    ).toBe(false);
+    renderPage();
+    await waitLoaded();
+
+    const row = taskRowOf(task.prompt_text);
+    expect(row, '队列里找不到那条合成任务').toBeDefined();
+    await user.click(within(row as HTMLElement).getByRole('button', { name: /重\s*跑/ }));
+
+    // 🔴 报障一：不能再无条件报「重跑完成」。
+    expect(
+      await screen.findByText('重跑结束，但任务仍为失败：需要登录'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('重跑完成，证据与解析结果已入库')).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      const after = taskRowOf(task.prompt_text);
+      expect(after, '重跑之后那一行不见了').toBeDefined();
+      // 列序（rowSelection 之后）：[复选框, 题目, 意图, 引擎, 状态, 尝试次数, 操作]
+      const cells = within(after as HTMLElement).getAllByRole('cell');
+      expect(cells[4].textContent).toContain('失败');
+      expect(cells[4].textContent).toContain('需要登录');
+      expect(cells[5].textContent).toBe(String(task.attempt + 1));
+      // 还是 failed ⇒ 「重跑」按钮仍在，用户可以配好 Key 再试。
+      expect(
+        within(after as HTMLElement).getByRole('button', { name: /重\s*跑/ }),
+      ).toBeInTheDocument();
+    });
+  });
+});
+
+describe('CollectionPage · 登录失败横幅随接入状态收敛', () => {
+  function pushLoginFailedTask(): CollectionTask {
+    return pushTask({
+      id: 'demo-task-banner-no-key',
+      engine: 'deepseek',
+      channel: 'official_api',
+      status: 'failed',
+      failure_reason: 'login_required',
+      attempt: 1,
+      record_id: null,
+      prompt_text: '横幅收敛走查的那条任务',
+    });
+  }
+
+  it('🔴 未配 Key 时横幅在；配好 deep_seek 后横幅消失，任务行仍标「需要登录」', async () => {
+    const task = pushLoginFailedTask();
+    const first = renderPage();
+    await waitLoaded();
+
+    // 进行中那轮种子里没有 login_required（元宝那条在第 2 轮）⇒ 这里的「1 条」就是合成那条。
+    expect(await screen.findByText(/有 1 条任务因「需要登录」失败/)).toBeInTheDocument();
+    expect(screen.getByText('涉及的引擎：DeepSeek')).toBeInTheDocument();
+
+    // 等价于用户在接入弹窗里补完 Key（`secret_set` 之后 demo 库的 configured 翻 true）。
+    const secret = getDemoDb().secrets.find((row) => row.provider === 'deep_seek');
+    expect(secret, 'demo 库里没有 deep_seek 这个钥匙串位').toBeDefined();
+    secret!.configured = true;
+
+    // 这里直接改库，绕过了真实路径的缓存失效，所以要重新挂载才会重查钥匙串。
+    // 真实使用里不需要重挂载：用户在「引擎接入」弹窗里保存 Key 走的是 `SecretStatus.tsx`，
+    // 它 `invalidateQueries(['secret-status', provider])` —— 与 `useEngineAccessStatus`
+    // **同一个查询键**；而横幅存在时这个查询已有活跃观察者 ⇒ 存完 Key 立刻重取、横幅当场收起。
+    first.unmount();
+    renderPage();
+    await waitLoaded();
+
+    expect(screen.queryByText(/有 1 条任务因「需要登录」失败/)).not.toBeInTheDocument();
+    // 收敛的是「接入状态」，不是把失败藏起来：任务行照旧显示失败原因。
+    expect(taskRowOf(task.prompt_text)!.textContent).toContain('需要登录');
+  });
+
+  it('元宝是浏览器通道：配 Key 也校不出登录态，横幅保留到重跑成功', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitLoaded();
+    await selectRound(user, SEED_BASELINE_ROUND_ID);
+
+    expect(await screen.findByText(/有 1 条任务因「需要登录」失败/)).toBeInTheDocument();
+    expect(screen.getByText('涉及的引擎：腾讯元宝')).toBeInTheDocument();
   });
 });

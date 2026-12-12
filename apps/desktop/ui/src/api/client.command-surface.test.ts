@@ -50,8 +50,8 @@ describe('contracts/ipc-command-surface.json', () => {
   it('两侧并集与 IPC_COMMANDS 完全相等（不多不少）', () => {
     const declared = [...surface.rust_registered, ...surface.pending.map((entry) => entry.command)];
     expect(new Set(IPC_COMMANDS), 'IPC_COMMANDS 与契约清单不一致').toEqual(new Set(declared));
-    expect(IPC_COMMANDS).toHaveLength(121);
-    expect(surface.rust_registered).toHaveLength(121);
+    expect(IPC_COMMANDS).toHaveLength(122);
+    expect(surface.rust_registered).toHaveLength(122);
     expect(surface.pending).toHaveLength(0);
   });
 

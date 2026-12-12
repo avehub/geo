@@ -23,17 +23,16 @@ import { useTranslation } from 'react-i18next';
 import * as collection from '../api/collection';
 import { runtime } from '../api/runtime';
 import { availableEngines } from '../api/build-flavor';
-import { ENGINE_ACCESS, loginRequiredEngines } from '../api/engine-access';
+import { engineAccessState, loginRequiredEngines } from '../api/engine-access';
 import { describeIpcError } from '../api/errors';
 import type {
-  CollectionStatus,
-  CollectionTask,
   EngineId,
   EngineRun,
   RecordFilter,
   UsageRow,
 } from '../api/types';
 import CollectionMatrix from '../components/CollectionMatrix';
+import CollectionTaskTable from '../components/CollectionTaskTable';
 import EngineAccessModal from '../components/EngineAccessModal';
 import { useEngineAccessStatus } from '../components/use-engine-access';
 import EvidenceDrawer from '../components/EvidenceDrawer';
@@ -42,15 +41,6 @@ import PageHeader from '../components/ui/PageHeader';
 import StartRoundModal from '../components/StartRoundModal';
 import { countText, dateTimeText, latencyText, percentText, tokensText } from '../components/format';
 import { enumLabel } from '../i18n/enum-label';
-
-/** 状态标签的颜色：成功绿、失败红、进行中蓝、排队与跳过灰。 */
-const STATUS_COLORS: Record<CollectionStatus, string> = {
-  queued: 'default',
-  running: 'processing',
-  succeeded: 'success',
-  failed: 'error',
-  skipped: 'default',
-};
 
 /**
  * M3 多引擎采集：轮次列表、各引擎执行情况、任务队列（失败可单独重跑）、
@@ -62,7 +52,7 @@ const STATUS_COLORS: Record<CollectionStatus, string> = {
 export default function CollectionPage() {
   const { id: projectId = '' } = useParams();
   const { t } = useTranslation();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const queryClient = useQueryClient();
 
   const [roundId, setRoundId] = useState<string | null>(null);
@@ -71,10 +61,11 @@ export default function CollectionPage() {
   const [startOpen, setStartOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
   const [accessEngine, setAccessEngine] = useState<EngineId | null>(null);
+  // 任务队列里勾选的任务 id。`preserveSelectedRowKeys` 让翻页也不丢选择，代价是**切轮次与
+  // 删除成功之后必须显式清空**，否则会把上一轮的 id 带进下一轮的删除请求。
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
 
   const engines = useMemo(() => [...availableEngines()], []);
-  // 只在「引擎接入」或「排一轮」打开时才查钥匙串：采集页本身不读密钥状态。
-  const accessStatus = useEngineAccessStatus(engines, accessOpen || startOpen);
 
   /** 打开接入弹窗；`engine` 非空时直接展开那一家。 */
   const openAccess = (engine: EngineId | null = null) => {
@@ -120,8 +111,22 @@ export default function CollectionPage() {
 
   const retryMutation = useMutation({
     mutationFn: (taskId: string) => collection.collectionTaskRetry(taskId),
-    onSuccess: () => {
-      message.success(t('collection.tasks.retryOk'));
+    // 🔴 重跑**不等于**成功（2026-12-12 报障）：接入没修好时后端回的任务仍是 `failed`
+    // （只把 attempt +1、失败原因留着）。原来无条件报「重跑完成」，界面上就成了
+    // 「顶部说成功 + 行里还是失败」的自相矛盾。这里按**后端回的那个状态**分支说话。
+    onSuccess: (task) => {
+      if (task.status === 'succeeded') {
+        message.success(t('collection.tasks.retryOk'));
+      } else {
+        message.warning(
+          t('collection.tasks.retryFailed', {
+            reason:
+              task.failure_reason !== null
+                ? enumLabel(t, 'collection.failureReasons', task.failure_reason)
+                : enumLabel(t, 'collection.taskStatuses', task.status),
+          }),
+        );
+      }
       invalidateAll();
     },
     onError: (error) => {
@@ -133,6 +138,34 @@ export default function CollectionPage() {
       );
     },
   });
+
+  const deleteMutation = useMutation({
+    mutationFn: (taskIds: string[]) => collection.collectionTaskDelete(projectId, taskIds),
+    onSuccess: (deleted) => {
+      message.success(t('collection.tasks.deleteOk', { count: deleted }));
+      setSelectedTaskIds([]);
+      invalidateAll();
+    },
+    onError: (error) => message.error(describeIpcError(error, t)),
+  });
+
+  /**
+   * 批量删除所选任务的确认弹窗。
+   *
+   * 只删终态任务：排队中 / 进行中的行在 `getCheckboxProps` 里就勾不动，后端也会以
+   * `state/conflict` 拒（删在跑的任务会把执行中的轮次掏空）。证据不级联删。
+   */
+  function confirmDeleteSelected() {
+    const taskIds = [...selectedTaskIds];
+    modal.confirm({
+      title: t('collection.tasks.deleteConfirmTitle'),
+      content: t('collection.tasks.deleteConfirmContent', { count: taskIds.length }),
+      okText: t('common.delete'),
+      okButtonProps: { danger: true },
+      cancelText: t('common.cancel'),
+      onOk: () => deleteMutation.mutateAsync(taskIds),
+    });
+  }
 
   const round = detailQuery.data?.round ?? null;
   const usage = boardQuery.data?.usage ?? null;
@@ -147,6 +180,27 @@ export default function CollectionPage() {
     (task) => task.status === 'failed' && task.failure_reason === 'login_required',
   );
   const loginFailedEngines = loginRequiredEngines(loginFailed);
+
+  // 除了「引擎接入」「排一轮」两个弹窗，**有登录失败任务时也要查**：横幅得知道 Key 补上没有。
+  // `secret_status` 只读钥匙串**元数据**（exists），不解密、也不弹系统授权框 ⇒ 默认查是安全的。
+  // ⚠ 这个 hook 必须在 `loginFailed` 算完之后调用，但仍要在下面那个提前 return 之前
+  //   （React 的 hook 顺序不能随渲染分支变化）。
+  const accessStatus = useEngineAccessStatus(
+    engines,
+    accessOpen || startOpen || loginFailed.length > 0,
+  );
+  // 🔴 横幅的收敛条件（2026-12-12 报障）：涉及的引擎**全都就绪**才收起，否则用户补完 Key
+  // 仍看着「有 N 条任务因需要登录失败」，会以为刚才那把 Key 没生效。
+  // 元宝是 `browser_login`：扫码登录态在本机校验不了，`engineAccessState` 恒回 'browser_login'
+  // （≠ 'ready'）⇒ 它的横幅保留到重跑成功为止，这是刻意的（收起等于谎报已登录）。
+  const loginBannerVisible =
+    loginFailed.length > 0 &&
+    loginFailedEngines.some(
+      (engine) =>
+        engineAccessState(engine, (provider) => accessStatus.byProvider[provider], {
+          currentModelProvider: accessStatus.currentModelProvider,
+        }) !== 'ready',
+    );
 
   if (boardQuery.isError) {
     return (
@@ -186,6 +240,8 @@ export default function CollectionPage() {
             onChange={(value) => {
               setRoundId(value);
               setFilters({});
+              // 勾选是按任务 id 记的，跨轮次没有意义 ⇒ 换轮次就清空。
+              setSelectedTaskIds([]);
             }}
             options={rounds.map((entry) => ({
               value: entry.id,
@@ -366,7 +422,7 @@ export default function CollectionPage() {
         </Col>
       </Row>
 
-      {loginFailed.length > 0 && (
+      {loginBannerVisible && (
         <Alert
           type="warning"
           showIcon
@@ -392,84 +448,17 @@ export default function CollectionPage() {
         />
       )}
 
-      <Card size="small" title={t('collection.tasks.title')} style={{ marginBottom: 12 }}>
-        <Table<CollectionTask>
-          size="small"
-          rowKey="id"
-          tableLayout="fixed"
-          pagination={false}
-          dataSource={detailQuery.data?.tasks ?? []}
-          locale={{ emptyText: t('collection.tasks.empty') }}
-          columns={[
-            { title: t('collection.tasks.prompt'), dataIndex: 'prompt_text', ellipsis: true, width: 280 },
-            {
-              title: t('collection.tasks.intent'),
-              dataIndex: 'intent',
-              width: 100,
-              render: (value: string) => enumLabel(t, 'prompt.intents', value),
-            },
-            {
-              title: t('collection.tasks.engine'),
-              dataIndex: 'engine',
-              width: 100,
-              render: (value: EngineId) => enumLabel(t, 'collection.engines', value),
-            },
-            {
-              title: t('collection.tasks.status'),
-              dataIndex: 'status',
-              width: 220,
-              render: (value: CollectionStatus, row) => (
-                <Space size={4}>
-                  <Tag color={STATUS_COLORS[value]}>{enumLabel(t, 'collection.taskStatuses', value)}</Tag>
-                  {row.failure_reason !== null && (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {enumLabel(t, 'collection.failureReasons', row.failure_reason)}
-                    </Typography.Text>
-                  )}
-                  {/* 「需要登录」必须带一个能修的动作，否则用户只能看着失败原因。 */}
-                  {row.failure_reason === 'login_required' && (
-                    <Button
-                      type="link"
-                      size="small"
-                      style={{ padding: 0, height: 'auto' }}
-                      onClick={() => openAccess(row.engine)}
-                    >
-                      {t('collection.access.fix')}
-                    </Button>
-                  )}
-                </Space>
-              ),
-            },
-            { title: t('collection.tasks.attempt'), dataIndex: 'attempt', width: 80 },
-            {
-              title: t('common.actions'),
-              key: 'actions',
-              width: 180,
-              render: (_, row) => (
-                <Space size={4}>
-                  {row.status === 'failed' && (
-                    <Button
-                      size="small"
-                      loading={retryMutation.isPending && retryMutation.variables === row.id}
-                      onClick={() => retryMutation.mutate(row.id)}
-                    >
-                      {row.failure_reason === 'login_required' &&
-                      ENGINE_ACCESS[row.engine].kind === 'browser_login'
-                        ? t('collection.tasks.loginAndRetry')
-                        : t('collection.tasks.retry')}
-                    </Button>
-                  )}
-                  {row.record_id !== null && (
-                    <Button size="small" type="link" onClick={() => setEvidenceId(row.record_id)}>
-                      {t('collection.tasks.viewRecord')}
-                    </Button>
-                  )}
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
+      <CollectionTaskTable
+        tasks={tasks}
+        selectedTaskIds={selectedTaskIds}
+        onSelectedChange={setSelectedTaskIds}
+        deletePending={deleteMutation.isPending}
+        onRequestDelete={confirmDeleteSelected}
+        retryPendingId={retryMutation.isPending ? (retryMutation.variables ?? null) : null}
+        onRetry={(taskId) => retryMutation.mutate(taskId)}
+        onOpenAccess={(engine) => openAccess(engine)}
+        onOpenEvidence={setEvidenceId}
+      />
 
       {recordsQuery.isError ? (
         <Alert

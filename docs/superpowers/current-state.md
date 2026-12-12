@@ -32,6 +32,29 @@
 > Key 仍只读钥匙串，测试不写库。demo 与真后端同口径；`ok=false` 的中文 `message` 仍待按规则 7 重做。
 > 差异台账 §5 第 3 条同步回填。
 
+> **2026-12-12 采集页任务队列：分页 / 多选批量删除 + 重跑诚实提示 + 钥匙串内存缓存（命令面 121 → 122）**：
+> - 新增 `collection_task_delete(project_id, task_ids)`（Rust + demo 同步，第 122 条）：只允许删终态
+>   （succeeded / failed / skipped），queued / running 回 `state/conflict`，空清单 / 认不出的 id 回
+>   `validation/failed`（`field=task_ids`）；**不级联删证据**（records / citations 保留）；Rust 删后对
+>   受影响轮次 `recompute_round`。任务队列表改分页（默认 20 条 / 页，可改页宽）+ 复选框多选
+>   （queued / running 行禁勾）+ 「删除所选」二次确认；队列表格拆到
+>   `components/CollectionTaskTable.tsx`。⚠ 口径：删后 `planned_queries` **保持排队时的计划值
+>   不缩**（`update_round` 不写该列），completed / failed / 成功率按剩余任务重算——
+>   删除是清理队列，不改「当初计划了多少」的历史。
+> - 重跑诚实提示：`collection_task_retry` 本就返回更新后的任务，前端改按返回的 `status` 分派——
+>   成功才提示 `retryOk`，仍失败改 warning + 失败原因（新键 `collection.tasks.retryFailed`）。修掉
+>   「顶部提示成功、状态还是失败」：旧代码无条件报成功，而任务其实又失败了一次。
+> - 登录失败横幅收敛：仅当「存在 login_required 失败任务 **且** 涉及引擎里至少一家未 ready」才显示
+>   （`engineAccessState !== 'ready'`）；采集页在有 login 失败时默认查 `secret_status`——它只读钥匙串
+>   元数据、不解密，**不触发系统授权框**。元宝是 `browser_login`、本机无法校验扫码态，其横幅保留到
+>   重跑成功。
+> - 钥匙串内存缓存（`KeyringSecretStore`）：`get` 命中进程内缓存、`set` 成功即热缓存、`delete` 失效；
+>   修掉重跑 / 轮次执行反复解密触发 macOS 系统授权框（输密码弹窗）。dev 构建重编后**首读**仍可能弹
+>   一次（条目 ACL 绑定创建它的构建 cdhash）；在当前构建里重存一次 Key 即零弹框。
+> - demo 同步：批量删除与 Rust 同契约；`collection_task_retry` 新增接入预检——api_key 引擎且
+>   `failure_reason === 'login_required'` 的失败任务在 Key 未配置时重跑回「仍失败」（attempt+1、
+>   不推证据），让诚实提示分支在 demo 可走查；其余失败原因照走预置成功产物，既有走查不变。
+
 > **2026-12-12 项目资料可编辑（无命令变更）**：项目列表行「更多 → 编辑」与项目概览页头「编辑项目」
 > 打开同一个 `ProjectEditModal`，可改项目名 / 品牌名 / 行业 / 自定义行业 / 服务地域 / 语言 / 官网；
 > 保存走既有 `project_update`，同时失效 `projects` 与 `project-detail`。起因是自动采集路径只带
@@ -56,12 +79,12 @@
 
 | 项 | 数量 | 真值源 |
 |---|---:|---|
-| `IPC_COMMANDS` | 121 | `apps/desktop/ui/src/api/client.ts` |
-| `demoBackend` 键 | 121 | `apps/desktop/ui/src/demo/backend.ts` |
-| Rust `generate_handler![]` | 121 | `apps/desktop/src-tauri/src/ipc/mod.rs` |
+| `IPC_COMMANDS` | 122 | `apps/desktop/ui/src/api/client.ts` |
+| `demoBackend` 键 | 122 | `apps/desktop/ui/src/demo/backend.ts` |
+| Rust `generate_handler![]` | 122 | `apps/desktop/src-tauri/src/ipc/mod.rs` |
 | demo-only | 0 | `contracts/ipc-command-surface.json` 的 `pending` |
 
-**121 = 121 条 Rust + 0 条 demo-only。** `demoBackend` 必须 121 条全覆盖（漏一条 `tsc -b` 就红）；桌面端点进 demo-only 命令报 `ipc/unknown_command`，按规则 8 **不屏蔽**。
+**122 = 122 条 Rust + 0 条 demo-only**（2026-12-12 核对：+`collection_task_delete`）。`demoBackend` 必须 122 条全覆盖（漏一条 `tsc -b` 就红）；桌面端点进 demo-only 命令报 `ipc/unknown_command`，按规则 8 **不屏蔽**。
 
 ### demo-only 族
 

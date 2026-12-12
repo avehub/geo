@@ -128,8 +128,18 @@ const collection: ResourceBundle['collection'] = {
     retry: 'Retry',
     loginAndRetry: 'Sign in and retry',
     retryOk: 'Retry finished; the evidence record and its insight were stored',
+    // A retry is not a success: while engine access is still missing the backend returns the
+    // task as failed (attempt +1 only). The reason must ride along with this message.
+    retryFailed: 'Retry finished, but the task is still failed: {{reason}}',
     retryUnavailable: 'Demo data has no preset retry outcome for this task',
     viewRecord: 'View evidence',
+    // Bulk delete (`collection_task_delete`): queued / running tasks are rejected by the backend
+    // and cannot be selected in the table either.
+    deleteSelected: 'Delete selected ({{count}})',
+    deleteConfirmTitle: 'Delete selected tasks',
+    deleteConfirmContent:
+      'This deletes {{count}} tasks and cannot be undone. Stored evidence and parsed insights stay in the evidence table. Queued or running tasks cannot be deleted.',
+    deleteOk: 'Deleted {{count}} tasks',
     empty: 'No tasks in this round yet.',
   },
 

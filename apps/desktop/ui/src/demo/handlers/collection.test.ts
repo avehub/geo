@@ -459,3 +459,158 @@ describe('demo/handlers/collection · 纯登录窗口', () => {
     expect(cause.params?.reason).toBe('browser_disabled');
   });
 });
+
+describe('demo/handlers/collection · collection_task_delete（批量删除队列任务）', () => {
+  it('删失败 / 跳过任务：回删除数，队列里不再出现', async () => {
+    const deleted = await demoInvoke<number>('collection_task_delete', {
+      project_id: SEED_ACTIVE_PROJECT_ID,
+      task_ids: ['demo-task-baseline-003', 'demo-task-baseline-004'],
+    });
+
+    expect(deleted).toBe(2);
+    const detail = await demoInvoke<CollectionRoundDetail>('collection_round_get', {
+      round_id: SEED_BASELINE_ROUND_ID,
+    });
+    const ids = detail.tasks.map((task) => task.id);
+    expect(ids).not.toContain('demo-task-baseline-003');
+    expect(ids).not.toContain('demo-task-baseline-004');
+  });
+
+  it('重复 id 去重：同一条任务写两遍只删一次', async () => {
+    const deleted = await demoInvoke<number>('collection_task_delete', {
+      project_id: SEED_ACTIVE_PROJECT_ID,
+      task_ids: ['demo-task-live-004', 'demo-task-live-004'],
+    });
+
+    expect(deleted).toBe(1);
+  });
+
+  it('空清单 ⇒ validation/failed + field=task_ids + reason=empty', async () => {
+    const cause = await capture(() =>
+      demoInvoke('collection_task_delete', {
+        project_id: SEED_ACTIVE_PROJECT_ID,
+        task_ids: [],
+      }),
+    );
+
+    expect(errorCode(cause)).toBe('validation/failed');
+    expect(isIpcErrorPayload(cause) && cause.params).toEqual({
+      field: 'task_ids',
+      reason: 'empty',
+    });
+  });
+
+  it('认不出的 id / 别项目的任务 ⇒ validation/failed + field=task_ids + reason=invalid_id', async () => {
+    const unknown = await capture(() =>
+      demoInvoke('collection_task_delete', {
+        project_id: SEED_ACTIVE_PROJECT_ID,
+        task_ids: ['nope'],
+      }),
+    );
+    const foreign = await capture(() =>
+      demoInvoke('collection_task_delete', {
+        project_id: SEED_ARCHIVED_PROJECT_ID,
+        task_ids: ['demo-task-baseline-003'],
+      }),
+    );
+
+    for (const cause of [unknown, foreign]) {
+      expect(errorCode(cause)).toBe('validation/failed');
+      expect(isIpcErrorPayload(cause) && cause.params?.field).toBe('task_ids');
+      expect(isIpcErrorPayload(cause) && cause.params?.reason).toBe('invalid_id');
+    }
+  });
+
+  it('queued / running 不许删 ⇒ state/conflict + reason=not_allowed + value=状态', async () => {
+    const queued = await capture(() =>
+      demoInvoke('collection_task_delete', {
+        project_id: SEED_ACTIVE_PROJECT_ID,
+        task_ids: ['demo-task-live-006'],
+      }),
+    );
+    const running = await capture(() =>
+      demoInvoke('collection_task_delete', {
+        project_id: SEED_ACTIVE_PROJECT_ID,
+        task_ids: ['demo-task-live-002'],
+      }),
+    );
+
+    expect(errorCode(queued)).toBe('state/conflict');
+    expect(isIpcErrorPayload(queued) && queued.params).toEqual({
+      reason: 'not_allowed',
+      value: 'queued',
+    });
+    expect(errorCode(running)).toBe('state/conflict');
+    expect(isIpcErrorPayload(running) && running.params).toEqual({
+      reason: 'not_allowed',
+      value: 'running',
+    });
+  });
+
+  it('删任务不动证据：成功任务的记录仍可取详情', async () => {
+    await demoInvoke<number>('collection_task_delete', {
+      project_id: SEED_ACTIVE_PROJECT_ID,
+      task_ids: ['demo-task-baseline-001'],
+    });
+
+    const record = await demoInvoke<CollectionRecordDetail>('collection_record_get', {
+      id: 'demo-rec-baseline-001',
+    });
+    expect(record.id).toBe('demo-rec-baseline-001');
+  });
+});
+
+describe('demo/handlers/collection · collection_task_retry 的接入预检', () => {
+  /** 造一条「deepseek + 需要登录」的失败任务；种子里没有这种组合（元宝才有 login_required）。 */
+  function pushLoginFailedTask(): void {
+    getDemoDb().collectionTasks.push({
+      ...structuredClone(SEED_COLLECTION_TASKS[0]),
+      id: 'demo-task-retry-no-key',
+      round_id: SEED_BASELINE_ROUND_ID,
+      engine: 'deepseek',
+      status: 'failed',
+      failure_reason: 'login_required',
+      attempt: 1,
+      record_id: null,
+    });
+  }
+
+  it('api_key 引擎 + login_required + Key 未配置 ⇒ 重跑仍失败（attempt+1、不推证据）', async () => {
+    pushLoginFailedTask();
+    const recordsBefore = getDemoDb().collectionRecords.length;
+
+    const task = await demoInvoke<CollectionTask>('collection_task_retry', {
+      task_id: 'demo-task-retry-no-key',
+    });
+
+    expect(task.status).toBe('failed');
+    expect(task.failure_reason).toBe('login_required');
+    expect(task.attempt).toBe(2);
+    expect(task.record_id).toBeNull();
+    expect(getDemoDb().collectionRecords).toHaveLength(recordsBefore);
+  });
+
+  it('配好 Key 后预检放行：合成 id 没有预置产物 ⇒ 照旧 state/conflict（证明走的是预检之后的分支）', async () => {
+    pushLoginFailedTask();
+    const secret = getDemoDb().secrets.find((row) => row.provider === 'deep_seek');
+    expect(secret).toBeDefined();
+    if (secret) secret.configured = true;
+
+    const cause = await capture(() =>
+      demoInvoke('collection_task_retry', { task_id: 'demo-task-retry-no-key' }),
+    );
+
+    expect(errorCode(cause)).toBe('state/conflict');
+  });
+
+  it('非 login_required 的失败任务不受预检影响：照走预置成功产物', async () => {
+    const before = getDemoDb().collectionRecords.length;
+
+    const task = await demoInvoke<CollectionTask>('collection_task_retry', {
+      task_id: 'demo-task-trial-002',
+    });
+
+    expect(task.status).toBe('succeeded');
+    expect(getDemoDb().collectionRecords).toHaveLength(before + 1);
+  });
+});

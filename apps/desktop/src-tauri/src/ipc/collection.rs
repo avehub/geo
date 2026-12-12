@@ -1,7 +1,7 @@
 //! M3 多引擎采集命令（读路径 + 官方 API 采集执行）。
 //!
 //! `collection_start` 建完轮次立即返回，执行丢到后台（避免命令挂几分钟）；
-//! `collection_task_retry` 只重跑一条失败任务。
+//! `collection_task_retry` 只重跑一条失败任务；`collection_task_delete` 批量删终态任务。
 
 use geo_domain::{
     CollectionBoard, CollectionRecord, CollectionRecordDetail, CollectionRound,
@@ -96,5 +96,19 @@ pub async fn collection_task_retry(
 ) -> Result<CollectionTask, IpcError> {
     CollectionService::from_state(&state)
         .retry_task(task_id)
+        .await
+}
+
+/// 批量删除队列任务，返回删除数。
+///
+/// 只删终态任务；`queued` / `running` 由服务层拒（`state/conflict`），证据记录不级联删。
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collection_task_delete(
+    state: State<'_, AppState>,
+    project_id: ProjectId,
+    task_ids: Vec<String>,
+) -> Result<usize, IpcError> {
+    CollectionService::from_state(&state)
+        .delete_tasks(project_id, task_ids)
         .await
 }

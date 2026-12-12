@@ -370,7 +370,10 @@ fn the_guard_sees_every_production_site() {
         ("services/search_oauth.rs", 1),
         // 2026-11-20 元宝纯登录：`browser_login_engine` 的 `engine/not_allowed` 校验
         // 与 `open_engine_login` 的 `browser/unavailable` 映射各一处（8 → 10）。
-        ("services/collection_service.rs", 10),
+        // 2026-12-12 任务队列批量删除 `collection_task_delete`：`delete_tasks` 的空清单
+        // `task_ids/empty` 与 `queued`/`running` 的 `state/conflict` 各一处，加上
+        // `invalid_task_id` 助手里的 `task_ids/invalid_id` 一处（10 → 13）。
+        ("services/collection_service.rs", 13),
         ("services/insight_service.rs", 7),
         ("services/diagnosis_service.rs", 2),
         ("services/environment_service.rs", 0),
@@ -423,6 +426,6 @@ fn the_guard_sees_every_production_site() {
         assert_eq!(actual, *want, "{name} 的生产站点数变了，守卫清单要同步");
         total += actual;
     }
-    assert_eq!(total, 123, "壳侧生产站点总数");
+    assert_eq!(total, 126, "壳侧生产站点总数");
     assert_eq!(FILES.len(), expected.len(), "FILES 与期望表要一一对应");
 }

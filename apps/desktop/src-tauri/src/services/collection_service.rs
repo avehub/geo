@@ -381,6 +381,54 @@ impl CollectionService {
         Ok(task)
     }
 
+    /// 批量删除队列任务（`collection_task_delete`），返回删除数。
+    ///
+    /// 🔴 只删终态任务（succeeded / failed / skipped）：`queued` / `running` 一律拒
+    /// （`state/conflict`，`value` 沿用 [`status_str`]，与 [`Self::retry_task`] 同一口径），
+    /// 删掉在跑的任务会把执行中的轮次掏空。
+    /// 🔴 校验先于删除，且按**入参顺序**单趟走：任一条认不出 / 不属于本项目 / 状态不许删，
+    /// 立即返回错误，此时一行都还没删（整批不动）。
+    /// 🔴 证据不级联删：`collection_records` 与引用照旧留档；删完按剩余任务
+    /// [`Self::recompute_round`]，看板与轮次详情不会停在旧数字。
+    pub async fn delete_tasks(
+        &self,
+        project_id: ProjectId,
+        task_ids: Vec<String>,
+    ) -> Result<usize, IpcError> {
+        self.require_project(project_id).await?;
+        let ids = dedupe_ids(task_ids);
+        if ids.is_empty() {
+            return Err(GeoError::validation("task_ids", "empty").into());
+        }
+        let project_id = project_id.to_string();
+        let mut round_ids: Vec<String> = Vec::new();
+        for id in &ids {
+            let Some(task) = self.collection().task(id).await? else {
+                return Err(invalid_task_id(id));
+            };
+            let round = self.collection().round(&task.round_id).await?;
+            if round.as_ref().map(|row| row.project_id.as_str()) != Some(project_id.as_str()) {
+                return Err(invalid_task_id(id));
+            }
+            if matches!(
+                task.status,
+                CollectionStatus::Queued | CollectionStatus::Running
+            ) {
+                return Err(GeoError::conflict("not_allowed")
+                    .with_param("value", status_str(task.status))
+                    .into());
+            }
+            if !round_ids.contains(&task.round_id) {
+                round_ids.push(task.round_id.clone());
+            }
+        }
+        let deleted = self.collection().delete_tasks(&ids).await?;
+        for round_id in &round_ids {
+            self.recompute_round(round_id).await?;
+        }
+        Ok(deleted)
+    }
+
     /// 打开某个引擎的纯登录窗口（当前只有元宝支持）。
     ///
     /// 只启动浏览器、不提交问题；登录态落在 `AppState::browser_profile_dir/yuanbao`，
@@ -1144,6 +1192,22 @@ fn failure_reason(error: &LlmError) -> FailureReason {
     }
 }
 
+/// 「认不出的 id / 不属于本项目」的统一错误：M3–M7 实体没有自己的 `*_not_found` 码，
+/// 照本文件既有口径走 `validation/failed` + `field=task_ids` + `reason=invalid_id`。
+fn invalid_task_id(id: &str) -> IpcError {
+    GeoError::validation("task_ids", "invalid_id")
+        .with_param("value", id)
+        .into()
+}
+
+/// 去重且**保持入参顺序**：校验要按入参顺序报第一条，删除批次也照这个顺序走。
+fn dedupe_ids(ids: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    ids.into_iter()
+        .filter(|id| seen.insert(id.clone()))
+        .collect()
+}
+
 fn status_str(status: CollectionStatus) -> &'static str {
     match status {
         CollectionStatus::Queued => "queued",
@@ -1165,6 +1229,20 @@ mod tests {
         assert!(browser_login_engine(EngineId::Yuanbao).is_ok());
         let error = browser_login_engine(EngineId::Doubao).expect_err("豆包没有浏览器登录窗口");
         assert_eq!(error.code.as_str(), "validation/failed");
+    }
+
+    /// `collection_task_delete` 的入参去重：重复 id 只留第一次出现，且**顺序不变**
+    /// （校验要按入参顺序报第一条，顺序被打乱就会报错报到另一条 id 上）。
+    #[test]
+    fn dedupe_ids_keeps_input_order() {
+        let ids = dedupe_ids(
+            ["b", "a", "b", "a", "c"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        );
+        assert_eq!(ids, vec!["b", "a", "c"]);
+        assert!(dedupe_ids(Vec::new()).is_empty(), "空清单去重后仍是空");
     }
 
     /// P3-06b：元宝通道的 profile 必须挂在 `AppState::browser_profile_dir`（app data dir）

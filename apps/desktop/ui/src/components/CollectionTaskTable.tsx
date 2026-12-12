@@ -74,7 +74,10 @@ export default function CollectionTaskTable({
         rowKey="id"
         tableLayout="fixed"
         pagination={{
-          pageSize: 20,
+          // 🔴 必须用 `defaultPageSize`（非受控初值）：antd 的 `pagination.pageSize` 是受控值，
+          // 每轮渲染都会盖掉分页器内部的页宽状态，选择「50 条/页」只会改下拉回显、表格仍是 20 行
+          // （2026-12-12 报障）。
+          defaultPageSize: 20,
           showSizeChanger: true,
           pageSizeOptions: ['10', '20', '50', '100'],
         }}

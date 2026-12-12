@@ -215,6 +215,42 @@ describe('设置 · 模型服务商段', () => {
     await waitFor(() => expect(input).toHaveValue(''));
   });
 
+  /**
+   * 2026-12-11 用户报障：只点了 API Key 旁的「保存」（只写钥匙串）时，测试连接
+   * 必须拿当前表单里的接口地址 / 模型名，而不是库里那份（可能根本还没保存）。
+   * 同时断言测试不会顺手写 settings——显式保存语义（DR-28）不变。
+   */
+  it('测试连接发送当前表单里的接口地址与模型名，无需先保存设置', async () => {
+    stub({ configured: true });
+    mockInvoke.stubAlways('llm_provider_test', () => ({
+      ok: true,
+      model: 'my-model',
+      latency_ms: 320,
+      prompt_tokens: 12,
+      completion_tokens: 4,
+      cost_cny: 0,
+      message: null,
+    }));
+    const user = userEvent.setup();
+    renderModels();
+    await waitForBaseUrl();
+
+    await chooseProvider(user, '自定义服务商');
+    await user.type(await screen.findByLabelText('接口地址'), 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1');
+    await user.type(screen.getByLabelText('模型名'), 'my-model');
+    await user.click(screen.getByRole('button', { name: /测试连接/ }));
+
+    await waitFor(() => expect(mockInvoke.callsOf('llm_provider_test')).toHaveLength(1));
+    expect(mockInvoke.lastArgsOf('llm_provider_test')).toMatchObject({
+      provider: 'custom',
+      protocol: 'openai_compat',
+      base_url: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
+      model: 'my-model',
+    });
+    expect(mockInvoke.callsOf('settings_update')).toHaveLength(0);
+    expect(await screen.findByText('320 ms')).toBeInTheDocument();
+  });
+
   it('测试连接在无 Key 时按词典渲染 llm/missing_secret（不回显后端 message）', async () => {
     stub({ configured: false });
     mockInvoke.stubAlways(

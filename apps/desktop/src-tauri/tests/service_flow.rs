@@ -27,8 +27,8 @@ use support::{
 };
 
 use geo_desktop_lib::services::{
-    EntityCardService, GenerateOptions, LlmModelsQuery, ProjectService, PromptService,
-    SettingsService,
+    EntityCardService, GenerateOptions, LlmModelsQuery, LlmTestDraft, ProjectService,
+    PromptService, SettingsService,
 };
 use geo_desktop_lib::state::AppState;
 
@@ -423,6 +423,66 @@ async fn provider_test_without_a_key_reports_missing_secret() {
     assert_eq!(error.message, "llm/missing_secret", "{}", error.message);
     assert!(error.params.is_empty(), "{:?}", error.params);
     assert!(!error.message.contains(TEST_API_KEY));
+}
+
+/// 2026-12-11 用户报障：只点了 API Key 旁的「保存」（只写钥匙串），没点底部的
+/// 「保存设置」时，连通性测试仍应使用**当前表单**里的接口地址与模型名。
+///
+/// `llm_provider_test` 的草稿入参与 `llm_models_list` 同源：测试通过不等于配置已落库，
+/// 这里同时断言库里没有被测试顺手写脏。
+#[tokio::test]
+async fn provider_test_uses_the_form_draft_without_persisting_it() {
+    let transport = ScriptedTransport::new(vec![response_with_usage("连接正常", 10, 5)]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let service = SettingsService::from_state(&state);
+    service
+        .set_secret("custom", TEST_API_KEY)
+        .await
+        .expect("custom 的 Key 可写入钥匙串");
+
+    let draft = LlmTestDraft {
+        protocol: Some("openai_compat".to_string()),
+        base_url: Some("https://gateway.example/v1".to_string()),
+        model: Some("gateway-model".to_string()),
+    };
+    let result = service
+        .provider_test_with_draft("custom", Some(draft))
+        .await
+        .expect("草稿配置完整且 Key 已存，应成功");
+
+    assert!(result.ok);
+    assert_eq!(result.model, "gateway-model");
+
+    // 测试只读草稿，不得顺手把设置写进库。
+    let saved = service.get().await.expect("设置可读");
+    assert_eq!(saved.model.provider, LlmProvider::DeepSeek.as_str());
+    assert_eq!(saved.model.base_url, None);
+    assert_eq!(saved.model.model, None);
+}
+
+/// 草稿里接口地址为空时，custom 仍必须报 `missing_base_url`，不能回落到任何默认值。
+#[tokio::test]
+async fn provider_test_rejects_an_empty_custom_base_url_from_the_draft() {
+    let (state, _server, _secrets) = test_state(OfflineTransport::new()).await;
+    let service = SettingsService::from_state(&state);
+    service
+        .set_secret("custom", TEST_API_KEY)
+        .await
+        .expect("custom 的 Key 可写入钥匙串");
+
+    let draft = LlmTestDraft {
+        protocol: Some("openai_compat".to_string()),
+        base_url: Some("   ".to_string()),
+        model: Some("gateway-model".to_string()),
+    };
+    let error = service
+        .provider_test_with_draft("custom", Some(draft))
+        .await
+        .expect_err("custom 缺接口地址必须报错");
+
+    assert_eq!(error.code, "llm/config");
+    assert_eq!(error.params["reason"], "missing_base_url");
+    assert_eq!(error.params["value"], "custom");
 }
 
 #[tokio::test]

@@ -24,6 +24,7 @@ import type {
   ImportReport,
   IpcErrorPayload,
   LlmModelsQuery,
+  LlmTestDraft,
   LlmTestResult,
   ModelsListResult,
   Project,
@@ -465,15 +466,20 @@ export const secretStatus = (provider: string) =>
 
 export const secretDelete = (provider: string) => call<void>('secret_delete', { provider });
 
-export const llmProviderTest = (provider: string) =>
-  call<LlmTestResult>('llm_provider_test', { provider });
+export const llmProviderTest = (provider: string, draft?: LlmTestDraft) =>
+  call<LlmTestResult>('llm_provider_test', {
+    provider,
+    protocol: draft?.protocol ?? null,
+    base_url: draft?.base_url ?? null,
+    model: draft?.model ?? null,
+  });
 
 export const llmProviders = () => call<ProviderInfo[]>('llm_providers');
 
 /**
  * 按**界面上的草稿配置**取回可用模型名（Plan B Task 4 · DR-34）。
  *
- * 🔴 入参是草稿而不是已落库那份——与 `llmProviderTest` 刻意不同（那条读库，是已知 bug #5）。
+ * 🔴 入参是草稿而不是已落库那份；`llmProviderTest` 现在也接受同一份草稿（spec G5）。
  * `api_key` 恒传 `null`：AGENTS 规则 3 要求 Key 只进系统钥匙串，真后端在 Plan C 自己读。
  * demo 不发请求，回预置清单并把 `source` 标成 `'preset'`（`api/types-llm.ts`）。
  */

@@ -13,11 +13,11 @@
  * 接口地址与 API Key 半包提交会冲掉别的段落（`settings_update` 是整包写），
  * 而且"填一半就落库"会让连通性测试测到一个跑不通的配置。
  *
- * # 🔴 「拉取模型列表」读的是**草稿**，不是已落库那份（DR-34）
- * 这一点与同页的「测试连接」刻意**相反**：`llm_provider_test` 走的是后端 `client_for`，
- * 它读库里已保存的设置，于是"不先保存就测"测的是旧值（已知用户 bug #5，demo 原样复现）。
- * 拉模型名列表没有理由重蹈覆辙——用户正在填的厂商 / 协议 / 地址就该拿它去拉，
- * 所以入参直接取自本段的草稿（`settings` prop 就是草稿）。
+ * # 🔴 「拉取模型列表」与「测试连接」都读**草稿**
+ * 2026-12-11 起 `llm_provider_test` 接受可选草稿（spec G5），本段把当前表单里的
+ * 协议 / 接口地址 / 模型名随测试一起发出：只点了 API Key 旁的「保存」（只写钥匙串）
+ * 也能测，不必先点底部「保存设置」。未传的字段由后端回落到已保存设置。
+ * 拉模型名列表本来就按草稿地址工作（DR-34），两条命令现在口径一致。
  *
  * # 🔴 拉回来的清单**绑在拉它时那套配置上**
  * 清单存在本地 state 里，连同一个 `signature`（厂商 + 协议 + 接口地址）。三者任一改动，
@@ -162,7 +162,14 @@ export default function ModelsSection({ settings, providers, patch, saveState }:
             label={t('settings.modelForm.apiKey')}
             hint={t('settings.modelForm.apiKeyHint')}
           >
-            <SecretStatusPanel provider={settings.model.provider} />
+            <SecretStatusPanel
+              provider={settings.model.provider}
+              testDraft={{
+                protocol: settings.model.protocol,
+                base_url: settings.model.base_url,
+                model: settings.model.model,
+              }}
+            />
           </FormField>
         </Space>
       </SectionCard>

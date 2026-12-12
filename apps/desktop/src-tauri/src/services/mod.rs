@@ -49,8 +49,8 @@ pub use search_oauth::{
 };
 pub use search_service::{SearchBoardResult, SearchMetricImportResult, SearchService};
 pub use settings_service::{
-    active_proxy, LlmModelsQuery, LlmTestResult, ModelsListResult, ModelsListSource, ProviderInfo,
-    SecretStatus, SettingsService, SECRET_KIND,
+    active_proxy, LlmModelsQuery, LlmTestDraft, LlmTestResult, ModelsListResult, ModelsListSource,
+    ProviderInfo, SecretStatus, SettingsService, SECRET_KIND,
 };
 pub use site_patch_service::SitePatchService;
 pub use site_service::{SiteBoard, SiteService};

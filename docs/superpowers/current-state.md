@@ -26,6 +26,12 @@
 > 成功后自动切回评审并筛「待审核」。命令面 121 条、Rust、写路径与 demo 边界均不变。
 > 规格：`docs/superpowers/specs/2026-12-02-article-studio-layout-redesign.md`。
 
+> **2026-12-11 模型测试连接改用表单草稿（无命令变更）**：`llm_provider_test` 新增可选草稿
+> `{ protocol?, base_url?, model? }`（未传字段回落已保存设置），设置页「测试连接」随当前表单发送。
+> 修掉「只点 API Key 旁的保存（只写钥匙串）、没点底部保存设置时，测试误报缺少 base_url」；
+> Key 仍只读钥匙串，测试不写库。demo 与真后端同口径；`ok=false` 的中文 `message` 仍待按规则 7 重做。
+> 差异台账 §5 第 3 条同步回填。
+
 > **2026-11-20 关键词生成修复（无命令变更）**：`keyword_generate` 的 Prompt 与系统消息补齐
 > 5 类关键词的中文标签 + 7 类意图词表；模型把 `kind` 回填成「长尾词」这类中文标签时按标签落库，
 > 不再让**整批**响应以 `llm/deserialize` 失败；`intent` 认不出时按 `kind` 给确定性默认，

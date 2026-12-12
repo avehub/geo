@@ -386,22 +386,21 @@ describe('demo/handlers/settings · llm_provider_test', () => {
     expect(result.model).toBe('deepseek-reasoner');
   });
 
-  it('用户 bug #5 的机制面：测试读的是**库里那份**设置，页面上的草稿到不了这里（白盒造前提）', async () => {
-    await configureSecret(DEFAULT_PROVIDER);
-    const beforeSave = await demoInvoke<LlmTestResult>('llm_provider_test', {
-      provider: DEFAULT_PROVIDER,
-    });
-    expect(beforeSave.model).toBe(seedProvider(DEFAULT_PROVIDER).default_model);
+  it('用户 bug #5 的修复面：测试优先用命令入参里的草稿配置，未保存也能测', async () => {
+    await configureSecret(CUSTOM_PROVIDER);
 
-    // 白盒改库 = 用户点了「保存设置」。设置页是草稿式（`SettingsPage.tsx` 的
-    // `settings = draft ?? settingsQuery.data`），**不点保存就没有这一步** ⇒
-    // 测试永远读的是旧值：这正是 bug #5 的 ①，demo 与桌面端一致，本轮刻意不修（归 spec G5）。
-    getDemoDb().settings.app.model.model = 'saved-model';
-
-    const afterSave = await demoInvoke<LlmTestResult>('llm_provider_test', {
-      provider: DEFAULT_PROVIDER,
+    const result = await demoInvoke<LlmTestResult>('llm_provider_test', {
+      provider: CUSTOM_PROVIDER,
+      protocol: 'openai_compat',
+      base_url: GATEWAY_BASE_URL,
+      model: 'draft-model',
     });
-    expect(afterSave.model).toBe('saved-model');
+
+    expect(result.model).toBe('draft-model');
+    // 测试只读草稿，不得顺手把设置写进库（显式保存语义不变）。
+    expect(getDemoDb().settings.app.model.provider).toBe(DEFAULT_PROVIDER);
+    expect(getDemoDb().settings.app.model.base_url).toBe(null);
+    expect(getDemoDb().settings.app.model.model).toBe(null);
   });
 
   it('认不出的 provider ⇒ llm/config（命令入参那条路，不是 validation/failed）', async () => {

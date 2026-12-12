@@ -45,9 +45,8 @@ export type ModelsListSource = 'preset' | 'upstream';
 /**
  * `llm_models_list` 的入参 = **界面上的草稿配置**（DR-34），不是已落库那份。
  *
- * 🔴 这与 `llm_provider_test` 刻意**不同**：那条读的是库里已保存的设置
- * （`settings_service.rs` 的 `client_for` 读 `self.get()`，因此"不先保存就测"测的是旧值，
- * 是已知用户 bug #5）。拉模型名列表没有理由重蹈覆辙——用户正在填的地址就该拿它去拉。
+ * 🔴 `llm_provider_test` 自 2026-12-11（spec G5）起也接受同一份草稿（`LlmTestDraft`）：
+ * 未覆盖字段才回落到库里已保存的设置。两条命令都按用户正在填的地址工作。
  *
  * `api_key` 是**可选的临时 Key**：AGENTS 规则 3 要求 Key 只进系统钥匙串，
  * 所以界面今天恒传 `null`（demo 的 Key 从不经这条命令出去），真后端在 Plan C 里
@@ -58,6 +57,22 @@ export interface LlmModelsQuery {
   protocol: ModelProtocol;
   base_url: string | null;
   api_key?: string | null;
+}
+
+/**
+ * `llm_provider_test` 的可选**草稿**配置（2026-12-11 用户报障，spec G5）。
+ *
+ * 设置页是草稿式：用户可能只点了 API Key 旁的「保存」（只写钥匙串），
+ * 底部的「保存设置」还没点。测试连接必须看当前表单，否则会报
+ * 「地址填了却缺少 base_url」。
+ *
+ * `null` / 缺省 = 沿用库里已保存的值；`''` = 用户明确清空（custom 会照常报缺地址）。
+ * Key 不在这里：测试仍只读系统钥匙串（AGENTS 规则 3）。
+ */
+export interface LlmTestDraft {
+  protocol?: ModelProtocol;
+  base_url?: string | null;
+  model?: string | null;
 }
 
 /** `llm_models_list` 的返回：模型名清单 + 它的来源。 */

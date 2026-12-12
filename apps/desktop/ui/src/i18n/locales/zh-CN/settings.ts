@@ -89,7 +89,8 @@ const settings = {
   modelForm: {
     connectionDesc: '选择服务商，填写接口地址与 API Key。',
     apiKey: 'API Key',
-    apiKeyHint: '拉取模型列表与测试连接都使用这里保存的 Key。',
+    apiKeyHint:
+      '拉取模型列表与测试连接都使用这里保存的 Key；测试连接会带上当前填写的接口地址与模型名，测试通过后请点底部「保存设置」供生成任务使用。',
     modelDesc: '填写模型名，或从服务商拉取可用模型列表。',
   },
 

@@ -490,9 +490,13 @@
    后端只给稳定错误码 + 语言中立 `params`，`label_zh` 是同类泄漏面里**最后一个还活着的字段**。
 3. **spec G5「模型测试连接」链路要重新设计**（用户原始 bug #5）：`provider_test` 的 `ok=false` 支
    （网络不通 / 限流 / 5xx ⇒ `LlmTestResult{ok:false, message:Some(redact(&error.user_message()))}`，
-   `apps/desktop/src-tauri/src/services/settings_service.rs:227-243`）demo **不演**（E-16），`message` 恒 `null`。
+   `apps/desktop/src-tauri/src/services/settings_service.rs` 的 `provider_test` 失败分支）demo **不演**（E-16），`message` 恒 `null`。
    这条**不是 demo 的问题**，是产品链路本身待重设计；且 `message` 装的是**中文原因**，
    与规则 7「后端只回语言中立 params」也冲突，重设计时一并处理。
+   ✅ **2026-12-11 已落地前半段**：`llm_provider_test` 新增可选草稿（`LlmTestDraft`：
+   协议 / `base_url` / `model`），未覆盖字段才回落已保存设置；前端「测试连接」随当前表单发送，
+   demo 与真后端同口径。只点 API Key 旁的「保存」（只写钥匙串）时不会再误报
+   `missing_base_url`。`ok=false` 的中文 `message` 仍待按规则 7 重做。
    🔴 **中文散文的生产站点是 `crates/geo-llm/src/transport.rs:185`**
    （`.map_err(|err| TransportError::Other(format!("代理地址无效：{err}")))`，代理装配失败路径）。
    复审席扫遍 `crates/` + `apps/desktop/src-tauri/src/` 的全部非注释行，**这是唯一一处**出现在

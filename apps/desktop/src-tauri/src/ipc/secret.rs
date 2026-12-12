@@ -7,7 +7,7 @@ use tauri::State;
 
 use crate::error::IpcError;
 use crate::services::settings_service::parse_remote_presets;
-use crate::services::{LlmTestResult, ProviderInfo, SecretStatus, SettingsService};
+use crate::services::{LlmTestDraft, LlmTestResult, ProviderInfo, SecretStatus, SettingsService};
 use crate::state::AppState;
 
 #[tauri::command(rename_all = "snake_case")]
@@ -42,9 +42,17 @@ pub async fn secret_delete(state: State<'_, AppState>, provider: String) -> Resu
 pub async fn llm_provider_test(
     state: State<'_, AppState>,
     provider: String,
+    protocol: Option<String>,
+    base_url: Option<String>,
+    model: Option<String>,
 ) -> Result<LlmTestResult, IpcError> {
+    let draft = LlmTestDraft {
+        protocol,
+        base_url,
+        model,
+    };
     SettingsService::from_state(&state)
-        .provider_test(&provider)
+        .provider_test_with_draft(&provider, Some(draft))
         .await
 }
 

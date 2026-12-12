@@ -6,13 +6,18 @@ import { useTranslation } from 'react-i18next';
 
 import * as client from '../api/client';
 import { describeIpcError } from '../api/errors';
-import type { LlmTestResult } from '../api/types';
+import type { LlmTestDraft, LlmTestResult } from '../api/types';
 
 export interface SecretStatusPanelProps {
   /** `llm_providers` 返回的 provider 取值（与后端 `as_str()` 同源）。 */
   provider: string;
   /** 搜索类 Key 没有统一的模型连通性测试，隐藏“测试连接”。 */
   allowTest?: boolean;
+  /**
+   * 可选草稿：设置页把当前表单里的协议 / 接口地址 / 模型名带进来，
+   * 让「测试连接」不必先落库（spec G5）。其它入口不传，沿用已保存设置。
+   */
+  testDraft?: LlmTestDraft;
 }
 
 /**
@@ -37,7 +42,7 @@ export default function SecretStatusPanel(props: SecretStatusPanelProps) {
   return <SecretStatusPanelInner key={props.provider} {...props} />;
 }
 
-function SecretStatusPanelInner({ provider, allowTest = true }: SecretStatusPanelProps) {
+function SecretStatusPanelInner({ provider, allowTest = true, testDraft }: SecretStatusPanelProps) {
   const { message } = App.useApp();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -75,7 +80,7 @@ function SecretStatusPanelInner({ provider, allowTest = true }: SecretStatusPane
   });
 
   const testMutation = useMutation({
-    mutationFn: () => client.llmProviderTest(provider),
+    mutationFn: () => client.llmProviderTest(provider, testDraft),
     onSuccess: (payload) => {
       setResult(payload);
       setFailure(payload.ok ? null : (payload.message ?? t('settings.secret.testFailed')));

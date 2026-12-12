@@ -42,12 +42,11 @@
  * 预设厂商的 `model` 仍回落 `default_model`（A-6/§B-11 不变）；`custom` 的 `default_model`
  * 本来就是空串（`provider.rs:178` 的 `Custom => ""`，种子 `seed/settings.ts:99` 镜像）⇒ 不回落。
  *
- * # 🔴 用户 bug #5 在这里**原样复现**，刻意不修（简报 A-2 末段）
- * `client_for`(:248-263) 读的是 `self.get().await?`——**已落库**的设置；而设置页是草稿式
- * （`SettingsPage.tsx:86` 的 `settings = draft ?? settingsQuery.data`，点「保存设置」才落库）
- * ⇒「不先保存就测」测的是旧值。demo 的 `llm_provider_test` 读的正是 `settings_update` 写的
- * 那同一份库，行为与桌面端一致；在 demo 里"修好"它会造成两侧分歧（违反 AGENTS 规则 8 的初衷）。
- * 修它归 spec G5。复现步骤写在报告 §F-4。
+ * # 🔴 用户 bug #5 已在 2026-12-11 修掉（spec G5 落地）
+ * 设置页是草稿式（`SettingsPage.tsx` 的 `settings = draft ?? settingsQuery.data`），
+ * 用户可能只点了 API Key 旁的「保存」（只写钥匙串）。因此 `llm_provider_test`
+ * 现在接受与 `llm_models_list` 同源的草稿入参（协议 / 接口地址 / 模型名），
+ * 未点底部「保存设置」也能测；Key 仍按被测厂商读钥匙串。demo 与真后端同口径。
  *
  * # 🔴 不做成本记账（AGENTS 规则 9）
  * `cost_cny` 恒为 0：`ProviderInfo` 的 `input_per_mtok`/`output_per_mtok` 读都不读
@@ -208,8 +207,7 @@ function settingsFromUnknown(raw: Record<string, unknown>): AppSettings {
  * 库里那份设置的**归一化副本** = `get()`(service:111-117)。
  *
  * 🔴 两个消费者，正好对应真值源的两处：`settings_get` 直接端它出去；
- * `llm_provider_test` 也读它，因为 `client_for`(:249) 读的就是 `self.get().await?`
- * ⇒ 用户 bug #5 的「测的是已保存值」在 demo 里结构性成立（见文件头）。
+ * `llm_provider_test` 把它当作草稿未覆盖字段的**回落值**（真后端同样先读 `self.get()`）。
  * 归一化只作用于**返回值**：库里那个坏值原样留着（真值源也不回写）。
  */
 function storedSettings(db: DemoDb): AppSettings {
@@ -265,15 +263,29 @@ export const llmProviders: DemoHandler = () => structuredClone(getDemoDb().setti
 
 /**
  * 被测厂商用哪个模型名（`client_for`:248-263 + `state.rs:84-91` 的 `config_from_settings`）：
- * 被测厂商**就是**当前默认厂商且库里存了非空模型名 ⇒ 用那个值（trim 后）；
- * 否则 `client_for` 会把 `model.model` 置 `None` ⇒ 回落该厂商预设里的 `default_model`。
+ * - 命令带了草稿 `model` ⇒ 以草稿为准（哪怕当前默认厂商不是它）；
+ * - 否则沿用旧判据：被测厂商**就是**当前默认厂商且库里存了非空模型名才用，
+ *   不然 `client_for` 会把 `model.model` 置 `None` ⇒ 回落该厂商预设里的 `default_model`。
  */
-function modelUnderTest(db: DemoDb, saved: AppSettings, provider: string): string {
-  const stored = saved.model.model;
-  if (saved.model.provider === provider && stored !== null && stored.trim() !== '') {
+function modelUnderTest(
+  db: DemoDb,
+  saved: AppSettings,
+  provider: string,
+  draftModel?: string | null,
+): string {
+  const fromDraft = draftModel !== undefined && draftModel !== null;
+  const stored = fromDraft ? draftModel : saved.model.model;
+  const usable = fromDraft || saved.model.provider === provider;
+  if (usable && stored !== null && stored !== undefined && stored.trim() !== '') {
     return stored.trim();
   }
   return db.settings.providers.find((info) => info.provider === provider)?.default_model ?? '';
+}
+
+/** 命令入参里的可选文本：`undefined` / `null` = 未传（沿用已保存值），空串 = 明确清空。 */
+function optionalDraftString(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === 'string' ? value : undefined;
 }
 
 /**
@@ -281,27 +293,31 @@ function modelUnderTest(db: DemoDb, saved: AppSettings, provider: string): strin
  * `state.rs:72-119`（① `unknown_provider` → ② `custom` 的 `missing_base_url`/`missing_model`
  * → ③ `missing_secret`），三条都是 reject，绝不混进 `ok=false` 那一支。
  *
- * 🔴 缺 Key 的判定按**被测那个厂商**算（`client_for` 用的是 `config.secret_ref`，
- * 而 `secret_ref` 由被测 provider 推出），不看当前默认厂商配没配。
+ * 🔴 2026-12-11 起优先使用命令入参里的**草稿**（协议 / 接口地址 / 模型名），
+ * 与真后端 `provider_test_with_draft` 同口径：只点 API Key 旁的「保存」也能测，
+ * 不需要先点底部的「保存设置」。Key 仍按被测厂商读钥匙串。
  */
 export const llmProviderTest: DemoHandler = async (args) => {
   const db = getDemoDb();
   // ① 命令入参那条路 ⇒ `llm/config` + reason=unknown_provider（service:270-277）。
   const provider = requireKnownProvider(db, asString(args.provider));
   const saved = storedSettings(db);
+  const draftBaseUrl = optionalDraftString(args.base_url);
+  const draftModel = optionalDraftString(args.model);
+  // 协议今天不参与 demo 的配置推导（真后端只认 openai_compat，非该值时由
+  // `config_from_settings` 报 unsupported_protocol；demo 不发请求，不演这一支）。
 
-  // ② `custom` 的配置推导（`state.rs:104-118`）。读的是**库里那份**设置经 `client_for`
-  // (`service:249-254`) 之后的形状：被测厂商不是当前默认厂商时 `model.model` 被清成 None，
-  // 而 `base_url` **原样保留**（这个不对称由 `settings.test.ts` 的一条用例钉住）。
+  // ② `custom` 的配置推导（`state.rs:104-118`）。草稿优先，`null`/缺省才读库里那份。
   if (provider === CUSTOM_PROVIDER) {
     const preset = db.settings.providers.find((info) => info.provider === provider);
-    // `config.base_url` = 库里的覆盖值（trim 后非空才生效），否则回落厂商预设（custom 是空串）。
-    const baseUrl = (saved.model.base_url ?? '').trim() || (preset?.base_url ?? '').trim();
+    const effectiveBaseUrl =
+      draftBaseUrl === undefined ? saved.model.base_url : draftBaseUrl;
+    // `config.base_url` = 草稿 / 库里的覆盖值（trim 后非空才生效），否则回落厂商预设（custom 是空串）。
+    const baseUrl = (effectiveBaseUrl ?? '').trim() || (preset?.base_url ?? '').trim();
     if (baseUrl === '') {
       throw demoError('llm/config', { reason: 'missing_base_url', value: provider });
     }
-    // `config.model` = 库里那份（只有被测厂商就是默认厂商时才留得住），否则回落 `default_model`。
-    if (modelUnderTest(db, saved, provider).trim() === '') {
+    if (modelUnderTest(db, saved, provider, draftModel).trim() === '') {
       throw demoError('llm/config', { reason: 'missing_model', value: provider });
     }
   }
@@ -318,7 +334,7 @@ export const llmProviderTest: DemoHandler = async (args) => {
 
   const result: LlmTestResult = {
     ok: true,
-    model: modelUnderTest(db, saved, provider),
+    model: modelUnderTest(db, saved, provider, draftModel),
     latency_ms: LLM_TEST_LATENCY_MS,
     prompt_tokens: LLM_TEST_PROMPT_TOKENS,
     completion_tokens: LLM_TEST_COMPLETION_TOKENS,

@@ -207,6 +207,21 @@ pub struct ModelsListResult {
     pub source: ModelsListSource,
 }
 
+/// `llm_provider_test` 的可选**草稿**配置（2026-12-11 用户报障，spec G5 落地）。
+///
+/// 只覆盖「测试连接」要用的几项；Key 仍只读钥匙串（AGENTS 规则 3），
+/// 因此这里**没有** `api_key` 字段。`None` 表示该字段沿用库里已保存的值，
+/// `Some("")` 表示用户明确清空了输入框（对 `custom` 会照常报 `missing_base_url`）。
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LlmTestDraft {
+    #[serde(default)]
+    pub protocol: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
 /// 设置与密钥服务。
 #[derive(Clone)]
 pub struct SettingsService {
@@ -322,8 +337,21 @@ impl SettingsService {
     /// 没配 Key / 配置不全属于**用户要修的问题**，返回错误让前端引导；
     /// 网络不通、限流、5xx 属于**测试结果**，用 `ok=false` + 中文原因回给界面。
     pub async fn provider_test(&self, provider: &str) -> Result<LlmTestResult, IpcError> {
+        self.provider_test_with_draft(provider, None).await
+    }
+
+    /// 连通性测试，允许传入界面草稿（当前表单里的协议 / 接口地址 / 模型名）。
+    ///
+    /// 🔴 这是 spec G5 的落地点：设置页是草稿式，用户只点 API Key 旁的「保存」
+    /// （只写钥匙串）时，库里可能根本没有 `model` 段；测试必须看当前表单，
+    /// 否则「地址填了却说缺少 base_url」。
+    pub async fn provider_test_with_draft(
+        &self,
+        provider: &str,
+        draft: Option<LlmTestDraft>,
+    ) -> Result<LlmTestResult, IpcError> {
         let provider = parse_llm_provider(provider)?;
-        let client = self.client_for(provider).await?;
+        let client = self.client_for_with_draft(provider, draft).await?;
         let model = client.config().model.clone();
         let request = ChatRequest::new(vec![ChatMessage::user(CONNECTIVITY_PROMPT)]);
 
@@ -470,13 +498,37 @@ impl SettingsService {
         })
     }
 
-    /// 为指定 provider 装配客户端。测试的不是当前默认厂商时，用该厂商的默认模型。
-    async fn client_for(&self, provider: LlmProvider) -> Result<geo_llm::LlmClient, IpcError> {
+    /// 按 provider 装配客户端（测试的不是当前默认厂商时用该厂商的默认模型），
+    /// 并在读取已保存设置之后应用界面草稿。
+    ///
+    /// 草稿字段的 `None` = 不覆盖；`Some("")` = 用户明确清空，交给
+    /// `LlmFactory::config_from_settings` 按同一份判据报 `missing_base_url` / `missing_model`。
+    async fn client_for_with_draft(
+        &self,
+        provider: LlmProvider,
+        draft: Option<LlmTestDraft>,
+    ) -> Result<geo_llm::LlmClient, IpcError> {
         let mut settings = self.get().await?;
         let configured = canonical_provider(&settings.model.provider) == Some(provider.as_str());
         settings.model.provider = provider.as_str().to_string();
         if !configured {
             settings.model.model = None;
+        }
+        if let Some(draft) = draft {
+            if let Some(protocol) = draft.protocol {
+                settings.model.protocol = protocol.trim().to_string();
+            }
+            if let Some(base_url) = draft.base_url {
+                settings.model.base_url = Some(base_url.trim().to_string());
+            }
+            if let Some(model) = draft.model {
+                let model = model.trim();
+                settings.model.model = if model.is_empty() {
+                    None
+                } else {
+                    Some(model.to_string())
+                };
+            }
         }
         let config = LlmFactory::config_from_settings(&settings)?;
         let api_key = self

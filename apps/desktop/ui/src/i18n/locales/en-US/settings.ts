@@ -60,7 +60,8 @@ const settings: ResourceBundle['settings'] = {
   modelForm: {
     connectionDesc: 'Choose a provider, then fill in the base URL and API key.',
     apiKey: 'API Key',
-    apiKeyHint: 'Fetching the model list and testing the connection both use the key saved here.',
+    apiKeyHint:
+      'Fetching the model list and testing the connection both use the key saved here. The connection test also uses the base URL and model name in the form; after it passes, click Save settings at the bottom so generation can use them.',
     modelDesc: 'Enter a model name, or fetch the available models from the provider.',
   },
 

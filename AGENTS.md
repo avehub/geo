@@ -52,7 +52,8 @@
 - **外部数据**：只走官方 OAuth / API、客户导出、`paste_parse`、手工填报；不模拟登录（规则 11）。外部研究数据必须标机构 + 年份 + 链接，默认不参与判定。
 - **版本号单一真值源**：`apps/desktop/src-tauri/tauri.conf.json` 的 `version`。
   改版本只用 `mise run version:set -- X.Y.Z`（会同步 `Cargo.toml` workspace、
-  `ui/package.json` 并刷新 `Cargo.lock`），**不要手改三处**。tag 名必须等于 `v<version>`。
+  `ui/package.json`、demo 的 `DEMO_APP_VERSION` 并刷新 `Cargo.lock`），**不要手改这些地方**。
+  tag 名必须等于 `v<version>`。
 - **bundle 产物目录是 workspace 根的 `target/`**：即 `<repo>/target/release/bundle/`，
   **不是** `apps/desktop/src-tauri/target/`（cargo 的 target 目录由 workspace 根决定）。
   2026-11-10 实测确认；写错路径 + `if-no-files-found: error` 会让上传步骤永远失败。

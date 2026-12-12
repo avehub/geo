@@ -145,7 +145,12 @@ mise run version:check            # 只校验三处是否一致，不一致退�
 ```
 
 写集：`apps/desktop/src-tauri/tauri.conf.json`、`Cargo.toml`（`[workspace.package].version`）、
-`apps/desktop/ui/package.json`，然后 `cargo update --workspace` 让 `Cargo.lock` 跟上。
+`apps/desktop/ui/package.json`、`apps/desktop/ui/src/demo/handlers/app-environment.ts`
+（`DEMO_APP_VERSION`），然后 `cargo update --workspace` 让 `Cargo.lock` 跟上。
+
+**2026-12-12 修订**：第四处 `DEMO_APP_VERSION` 原先靠 `app-environment.test.ts` 手工盯着，
+`version:set` 漏同步它，导致 0.3.0 打 tag 后 main 的 CI 版本核对红。现由 `scripts/version.sh`
+统一写入并在 `check` 里一起校验（离线自检 `scripts/tests/version.test.sh` 钉住四处）。
 
 **纪律**：打 tag 前先 `version:set`，tag 名与 `version` 必须一致（`release-check.sh` 会校验）。
 

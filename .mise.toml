@@ -50,6 +50,7 @@ description = "Rust + 前端全量测试 + 发布工程脚本测试"
 run = [
   "cargo test --workspace",
   "pnpm --dir apps/desktop/ui run test",
+  "scripts/tests/version.test.sh",
   "scripts/tests/msix-manifest.test.sh",
   "scripts/tests/release-dmg.test.sh",
   # 🔴 生产浏览器提取 JS 的离线测试：那段脚本只在真实浏览器里跑（需要登录百度站长），

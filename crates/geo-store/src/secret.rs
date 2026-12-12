@@ -24,6 +24,15 @@ const REF_SCHEME: &str = "keyring://";
 #[async_trait::async_trait]
 pub trait SecretStore: Send + Sync {
     async fn set(&self, key: &str, value: &str) -> Result<(), StoreError>;
+    /// 取值。实现可以带**进程内缓存**，命中时不得触发系统钥匙串的解密路径。
+    ///
+    /// macOS 开发构建（`tauri dev` 的 ad-hoc 签名）下，条目 ACL 绑定创建它的那次构建，
+    /// 每次解密都会弹「允许访问钥匙串」的系统授权框；而采集重跑与轮次执行会连着读
+    /// 1~3 个位，等于反复弹框、还会因授权框卡住回 `keychain_busy`。
+    /// [`KeyringSecretStore`] 因此缓存成功读到 / 写入的值：缓存生命周期 = **进程**，
+    /// `set` 覆盖、`delete` 移除，未命中才走真正的解密路径（可能弹框、可能 busy）。
+    ///
+    /// 只想知道「配没配」请用 [`SecretStore::exists`]：它只读元数据、不解密、不弹框。
     async fn get(&self, key: &str) -> Result<Option<String>, StoreError>;
     /// 只判断「有没有」，**不解密**。
     ///
@@ -120,13 +129,71 @@ impl SecretStore for MemorySecretStore {
 // 系统钥匙串实现
 // ---------------------------------------------------------------------------
 
+/// 密钥的进程内热缓存。
+///
+/// 只活在内存里：不入库、不落盘、不入日志（AGENTS 规则 3）。`Debug` 刻意只打印键名，
+/// 免得 `{:?}` 把值带进日志。锁中毒时一律按「没有这条缓存」处理——最坏结果只是多走
+/// 一次钥匙串，绝不因为缓存本身让取值失败。
+#[derive(Clone, Default)]
+struct SecretCache {
+    inner: Arc<Mutex<HashMap<String, String>>>,
+}
+
+impl SecretCache {
+    fn get(&self, key: &str) -> Option<String> {
+        self.inner.lock().ok()?.get(key).cloned()
+    }
+
+    fn insert(&self, key: &str, value: &str) {
+        if let Ok(mut map) = self.inner.lock() {
+            map.insert(key.to_string(), value.to_string());
+        }
+    }
+
+    fn remove(&self, key: &str) {
+        if let Ok(mut map) = self.inner.lock() {
+            map.remove(key);
+        }
+    }
+
+    /// 只给测试断言「冷启动是空的」用；生产路径不需要条数。
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.inner.lock().map(|map| map.len()).unwrap_or(0)
+    }
+}
+
+impl std::fmt::Debug for SecretCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut keys: Vec<String> = self
+            .inner
+            .lock()
+            .map(|map| map.keys().cloned().collect())
+            .unwrap_or_default();
+        keys.sort_unstable();
+        f.debug_struct("SecretCache")
+            .field("cached_keys", &keys)
+            .finish()
+    }
+}
+
 /// 系统钥匙串（macOS Keychain / Windows Credential Manager）。
 ///
 /// keyring 的调用是阻塞的，统一跑在带超时的独立线程上（见 [`run_keychain_job`]），
 /// 避免拖住 Tauri 的 async 运行时，也避免系统授权框卡死时把 IPC 一起挂住。
+///
+/// **进程内热缓存**（`SecretCache` 字段）：macOS 开发构建下每次解密都会弹系统授权框，
+/// 而采集重跑（`collection_task_retry`）与轮次执行经 `collection_service::secret_for_provider`
+/// 一次要读 1~3 个位，等于反复弹框。因此 `get` 命中缓存即返回，完全不碰钥匙串；
+/// `set` 成功的当下就回填（保存 Key 之后重跑零弹框），`delete` 成功后移除。
+/// 缓存生命周期 = **进程**：不入库、不落盘、不入日志，`Clone` 出来的句柄共享同一份，
+/// 进程重启回落到钥匙串冷读；缓存只记「确实读到 / 确实写入」的值，`None` 与错误不回填。
 #[derive(Debug, Clone)]
 pub struct KeyringSecretStore {
     service: String,
+    /// 进程内热缓存，见类型文档；命中时 `get` 不进 [`Self::ensure_build_unchanged`]、
+    /// 不占 `busy` 闸门、不起线程。
+    cache: SecretCache,
     /// macOS 开发构建：进程启动时的可执行文件指纹。
     ///
     /// ad-hoc 签名（`tauri dev`）下，钥匙串条目的 ACL 与 partition 都绑定到
@@ -145,6 +212,7 @@ impl KeyringSecretStore {
     pub fn new(service: impl Into<String>) -> Self {
         Self {
             service: service.into(),
+            cache: SecretCache::default(),
             #[cfg(all(target_os = "macos", debug_assertions))]
             exe: ExeStamp::capture(),
             busy: Arc::new(AtomicBool::new(false)),
@@ -343,9 +411,10 @@ impl SecretStore for KeyringSecretStore {
     async fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
         self.ensure_build_unchanged()?;
         let service = self.service.clone();
+        let (cache_key, cache_value) = (key.to_string(), value.to_string());
         let key = key.to_string();
         let value = value.to_string();
-        run_keychain_job(self.busy.clone(), move || {
+        let outcome = run_keychain_job(self.busy.clone(), move || {
             // 先删后建：条目的 ACL 绑定创建它的构建（ad-hoc 签名下是 cdhash）。
             // 原地 `set_password` 只改数据、不刷新 ACL，旧构建留下的条目会在
             // 下一次读取时弹授权框。删除是幂等的，也不会解密旧值。
@@ -361,14 +430,28 @@ impl SecretStore for KeyringSecretStore {
                 .set_password(&value)
                 .map_err(|error| StoreError::secret(redact(&error.to_string(), &value)))
         })
-        .await
+        .await;
+
+        // 写进钥匙串成功就顺手热缓存：用户保存 Key 的当下就把这次授权用掉，
+        // 之后重跑采集 / 轮次执行直接命中内存，零弹框。失败不缓存。
+        if outcome.is_ok() {
+            self.cache.insert(&cache_key, &cache_value);
+        }
+        outcome
     }
 
     async fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        // 命中即返回：不体检构建、不占 `busy` 闸门、不起后台线程，因此 macOS 开发构建下
+        // 也不会再弹系统授权框——这正是重跑采集 / 轮次执行不该反复触发的东西。
+        if let Some(value) = self.cache.get(key) {
+            return Ok(Some(value));
+        }
+
         self.ensure_build_unchanged()?;
         let service = self.service.clone();
+        let cache_key = key.to_string();
         let key = key.to_string();
-        run_keychain_job(self.busy.clone(), move || {
+        let outcome = run_keychain_job(self.busy.clone(), move || {
             let entry = build_entry(&service, &key, "")?;
             match entry.get_password() {
                 Ok(value) => Ok(Some(value)),
@@ -377,7 +460,14 @@ impl SecretStore for KeyringSecretStore {
                 Err(error) => Err(StoreError::secret(error.to_string())),
             }
         })
-        .await
+        .await;
+
+        // 只回填「确实读到的值」：`None`（未配置）与 `Err`（busy / timeout / 构建被替换）
+        // 都不是事实，缓存进去会把瞬时故障固化成「没配」，之后保存了 Key 也读不到。
+        if let Ok(Some(value)) = &outcome {
+            self.cache.insert(&cache_key, value);
+        }
+        outcome
     }
 
     async fn exists(&self, key: &str) -> Result<bool, StoreError> {
@@ -406,8 +496,9 @@ impl SecretStore for KeyringSecretStore {
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
         self.ensure_build_unchanged()?;
         let service = self.service.clone();
+        let cache_key = key.to_string();
         let key = key.to_string();
-        run_keychain_job(self.busy.clone(), move || {
+        let outcome = run_keychain_job(self.busy.clone(), move || {
             let entry = build_entry(&service, &key, "")?;
             match entry.delete_credential() {
                 Ok(()) => Ok(()),
@@ -416,7 +507,13 @@ impl SecretStore for KeyringSecretStore {
                 Err(error) => Err(StoreError::secret(error.to_string())),
             }
         })
-        .await
+        .await;
+
+        // 删除成功即失效缓存，避免「钥匙串里已经没了、进程内还能读到旧值」。
+        if outcome.is_ok() {
+            self.cache.remove(&cache_key);
+        }
+        outcome
     }
 }
 
@@ -563,6 +660,93 @@ mod tests {
         first.await.unwrap().unwrap();
     }
 
+    // -----------------------------------------------------------------------
+    // 进程内热缓存：消除「重跑采集 / 轮次执行反复触发 macOS 钥匙串授权框」
+    // -----------------------------------------------------------------------
+
+    /// 缓存命中必须彻底短路钥匙串：闸门被一个卡住的调用占着（模拟系统授权框
+    /// 没返回），命中路径仍要立刻给出原值——不体检构建、不占闸门、不起线程。
+    #[tokio::test]
+    async fn cached_secret_short_circuits_the_keychain() {
+        let store = KeyringSecretStore::new("com.gaodekuai.geo.test.cache");
+        store.busy.store(true, Ordering::SeqCst);
+        store.cache.insert("llm/deepseek", "sk-cached");
+
+        let started = std::time::Instant::now();
+        assert_eq!(
+            store.get("llm/deepseek").await.unwrap().as_deref(),
+            Some("sk-cached")
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "命中不得去等钥匙串"
+        );
+        assert!(
+            store.busy.load(Ordering::SeqCst),
+            "命中不得进闸门（更不得把它松开）"
+        );
+    }
+
+    /// 未命中时保持既有行为：闸门被占就立刻回 `keychain_busy`，不堆线程、不再弹框。
+    #[tokio::test]
+    async fn cache_miss_while_keychain_busy_still_reports_busy() {
+        let store = KeyringSecretStore::new("com.gaodekuai.geo.test.cache");
+        store.busy.store(true, Ordering::SeqCst);
+
+        let error = store.get("llm/never-cached").await.unwrap_err();
+        assert_eq!(error.params()["reason"], "secret_unavailable");
+        assert_eq!(error.params()["value"], "keychain_busy");
+    }
+
+    /// 缓存生命周期 = 进程；`Clone` 出来的句柄共享同一份（与 `MemorySecretStore`
+    /// 的 `handle()` 语义一致），`delete` 后必须失效。
+    #[test]
+    fn cache_is_shared_across_clones_and_forget_removes_the_key() {
+        let store = KeyringSecretStore::new("com.gaodekuai.geo.test.cache");
+        let handle = store.clone();
+        store.cache.insert("llm/moonshot", "sk-m");
+
+        assert_eq!(handle.cache.get("llm/moonshot").as_deref(), Some("sk-m"));
+
+        handle.cache.remove("llm/moonshot");
+        assert_eq!(store.cache.get("llm/moonshot"), None);
+    }
+
+    /// 新建的 store 缓存必须是空的：冷启动第一读仍走钥匙串，读到后才回填。
+    #[test]
+    fn fresh_store_starts_with_an_empty_cache() {
+        assert_eq!(
+            KeyringSecretStore::default().cache.get("llm/deepseek"),
+            None
+        );
+        assert_eq!(
+            KeyringSecretStore::new("com.gaodekuai.geo.test.cache")
+                .cache
+                .len(),
+            0
+        );
+    }
+
+    /// 规则 3：密钥值永不入日志。`{:?}` 是最常见的泄漏口，缓存里的值不得出现在
+    /// store 或缓存自身的 Debug 输出里（键名可以留，便于排查）。
+    #[test]
+    fn cache_debug_output_never_contains_the_secret() {
+        let store = KeyringSecretStore::new("com.gaodekuai.geo.test.cache");
+        store.cache.insert("llm/deepseek", "sk-super-secret-value");
+
+        let cache_debug = format!("{:?}", store.cache);
+        let store_debug = format!("{store:?}");
+        assert!(
+            !cache_debug.contains("sk-super-secret-value"),
+            "缓存 Debug 泄漏了密钥：{cache_debug}"
+        );
+        assert!(
+            !store_debug.contains("sk-super-secret-value"),
+            "store Debug 泄漏了密钥：{store_debug}"
+        );
+        assert!(cache_debug.contains("llm/deepseek"), "{cache_debug}");
+    }
+
     #[cfg(all(target_os = "macos", debug_assertions))]
     #[test]
     fn exe_stamp_detects_replacement() {
@@ -587,6 +771,7 @@ mod tests {
 
         let store = KeyringSecretStore {
             service: "com.gaodekuai.geo.test.stale".to_string(),
+            cache: SecretCache::default(),
             exe: Some(stamp),
             busy: Arc::new(AtomicBool::new(false)),
         };

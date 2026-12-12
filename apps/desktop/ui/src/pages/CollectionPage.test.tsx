@@ -38,6 +38,7 @@ import {
   SEED_COLLECTION_TASKS,
   SEED_ENGINE_RUNS,
   SEED_LIVE_ROUND_ID,
+  SEED_RETEST_ROUND_ID,
   SEED_USAGE_BOARD,
 } from '../demo/seed/collection-rounds';
 import { SEED_COLLECTION_RECORDS } from '../demo/seed/collection-records-retest';
@@ -405,7 +406,9 @@ describe('CollectionPage · 引擎接入（需要登录时给得出入口）', (
     await user.click(within(row).getByRole('button', { name: '去接入' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('引擎接入')).toBeInTheDocument();
+    // 🔴 只认弹窗标题：页头与横幅上也有同名的「引擎接入」按钮，裸 getByText 在
+    // 满负载下会撞上多个节点（2026-12-12 门禁实测）。
+    expect(within(dialog).getByText('引擎接入', { selector: '.ant-modal-title' })).toBeInTheDocument();
     // 焦点引擎（元宝）已展开，能看到「排一轮 → 扫码」的真实步骤。
     expect(await within(dialog).findByText(/会打开受控 Chrome 窗口/)).toBeInTheDocument();
   });
@@ -743,5 +746,63 @@ describe('CollectionPage · 登录失败横幅随接入状态收敛', () => {
 
     expect(await screen.findByText(/有 1 条任务因「需要登录」失败/)).toBeInTheDocument();
     expect(screen.getByText('涉及的引擎：腾讯元宝')).toBeInTheDocument();
+  });
+});
+
+describe('CollectionPage · 钥匙串读取失败 ≠ 需要登录（2026-12-12 报障）', () => {
+  /** 第 3 轮（行动后复测）里造一条 deepseek「钥匙串读取失败」；该轮没有别的 login_required 失败。 */
+  function pushKeychainFailedTask(): void {
+    getDemoDb().collectionTasks.push({
+      ...structuredClone(SEED_COLLECTION_TASKS[0]),
+      id: 'demo-task-keychain-001',
+      round_id: SEED_RETEST_ROUND_ID,
+      engine: 'deepseek',
+      status: 'failed',
+      failure_reason: 'keychain_unavailable',
+      attempt: 2,
+      record_id: null,
+    });
+  }
+
+  /** 复测轮不是最新轮：用既有的 `selectRound` 切过去（页上不止一个 combobox）。 */
+  async function openRetestRound(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+    await waitLoaded();
+    await selectRound(user, SEED_RETEST_ROUND_ID);
+  }
+
+  it('任务行写「钥匙串读取失败」并带「去接入」；汇总横幅用钥匙串口径、不串到「需要登录」', async () => {
+    pushKeychainFailedTask();
+    const user = userEvent.setup();
+    renderPage();
+    await openRetestRound(user);
+
+    // 横幅：钥匙串口径在、需要登录口径不在（该轮没有 login_required 失败）。
+    expect(await screen.findByText(/有 1 条任务因「钥匙串读取失败」失败/)).toBeInTheDocument();
+    expect(screen.queryByText(/因「需要登录」失败/)).not.toBeInTheDocument();
+    expect(screen.getByText(/涉及的引擎：DeepSeek/)).toBeInTheDocument();
+
+    // 行内：原因文案 + 「去接入」入口（弹窗里有钥匙串错误的重存面板）。
+    const card = cardOf('任务队列');
+    expect(within(card).getByText('钥匙串读取失败')).toBeInTheDocument();
+    // 🔴 点「这一行」的入口，不点整张卡片：卡片里可能同时挂着横幅 / 其他行的同名按钮。
+    const row = taskRowOf(SEED_COLLECTION_TASKS[0].prompt_text);
+    expect(row, '钥匙串失败的那一行没渲染出来').toBeDefined();
+    await user.click(within(row as HTMLElement).getByRole('button', { name: '去接入' }));
+    // 断言弹窗本体（intro 文案只在弹窗里）：页头与横幅上也有「引擎接入」按钮文本。
+    expect(await screen.findByText(/采集前先完成各引擎的接入/)).toBeInTheDocument();
+  });
+
+  it('🔴 引擎「已接入」也不收起钥匙串横幅：修法是重存 Key / 重启，不是补配置', async () => {
+    pushKeychainFailedTask();
+    const secret = getDemoDb().secrets.find((row) => row.provider === 'deep_seek');
+    expect(secret).toBeDefined();
+    if (secret) secret.configured = true;
+
+    const user = userEvent.setup();
+    renderPage();
+    await openRetestRound(user);
+
+    // 与「需要登录」横幅相反：ready 不收钥匙串横幅（收掉等于谎报「读得到 Key」）。
+    expect(await screen.findByText(/有 1 条任务因「钥匙串读取失败」失败/)).toBeInTheDocument();
   });
 });

@@ -32,6 +32,18 @@
 > Key 仍只读钥匙串，测试不写库。demo 与真后端同口径；`ok=false` 的中文 `message` 仍待按规则 7 重做。
 > 差异台账 §5 第 3 条同步回填。
 
+> **2026-12-12 「钥匙串读取失败」与「需要登录」分开报（无命令变更）**：取 Key 的出口原先把
+> `get` 的**任何**错误都记成 `LoginRequired`，于是「Key 在钥匙串里、这一次没读出来」（重编过应用
+> ACL 失效、系统授权框被取消或超时、`keychain_busy`）时，队列写「需要登录 / 去接入」、接入弹窗的
+> `exists`（只读元数据）却写「已接入」，自相矛盾（用户报障）。新增
+> `FailureReason::KeychainUnavailable`（`keychain_unavailable`）：Rust 统一出口
+> `collection_service::secret_value_or_reason`（`Err ⇒ KeychainUnavailable`、
+> `Ok(None/空白) ⇒ LoginRequired`）；任务行原因写「钥匙串读取失败」并同样带「去接入」（弹窗里有
+> 钥匙串错误面板与「重新保存 Key」修法）；另加一条**独立汇总横幅**（error 色、不随「引擎已接入」
+> 收敛——修法是重存 Key / 重启应用，不是补配置）；「需要登录」横幅的收敛逻辑不变。前端
+> `FAILURE_REASON_VALUES` 与 zh/en 词典同步；demo 无钥匙串、不产生该原因，命令面仍 122。
+> 走查手册：见到该原因 ⇒ 到「引擎接入」重存一次 Key（重建本机授权并热缓存），或重启应用后重跑。
+
 > **2026-12-12 采集页任务队列：分页 / 多选批量删除 + 重跑诚实提示 + 钥匙串内存缓存（命令面 121 → 122）**：
 > - 新增 `collection_task_delete(project_id, task_ids)`（Rust + demo 同步，第 122 条）：只允许删终态
 >   （succeeded / failed / skipped），queued / running 回 `state/conflict`，空清单 / 认不出的 id 回

@@ -473,22 +473,12 @@ impl CollectionService {
     /// 取某个 provider 的 Key。找不到就回 `LoginRequired`，不把 Key 带进错误。
     async fn secret_for_provider(&self, provider: LlmProvider) -> Result<String, FailureReason> {
         let reference = geo_store::secret_ref("llm", provider.as_str());
-        self.secrets
-            .get(&reference)
-            .await
-            .map_err(|_| FailureReason::LoginRequired)?
-            .filter(|key| !key.trim().is_empty())
-            .ok_or(FailureReason::LoginRequired)
+        secret_value_or_reason(self.secrets.get(&reference).await)
     }
 
     async fn secret_for_name(&self, name: &str) -> Result<String, FailureReason> {
         let reference = geo_store::secret_ref("llm", name);
-        self.secrets
-            .get(&reference)
-            .await
-            .map_err(|_| FailureReason::LoginRequired)?
-            .filter(|key| !key.trim().is_empty())
-            .ok_or(FailureReason::LoginRequired)
+        secret_value_or_reason(self.secrets.get(&reference).await)
     }
 
     /// 按引擎装配「搜索 + 回答」两只客户端。
@@ -1163,6 +1153,22 @@ fn browser_login_engine(engine: EngineId) -> Result<(), IpcError> {
         .into())
 }
 
+/// 钥匙串取 Key 结果的统一出口（2026-12-12 报障）。
+///
+/// 🔴 **读失败 ≠ 没配置**：`Err` 是钥匙串这一次没读出来（重编过应用 ACL 失效、授权框被取消
+/// 或超时、`keychain_busy`…），Key 可能好好躺在钥匙串里 ⇒ 回 `KeychainUnavailable`，
+/// 界面引导「重存 Key / 重启后重跑」；只有「没存 / 存了空白」才是 `LoginRequired`（引导去配置）。
+/// 混成一种就会出现「队列说需要登录、接入弹窗说已接入」的自相矛盾。
+fn secret_value_or_reason(
+    value: Result<Option<String>, StoreError>,
+) -> Result<String, FailureReason> {
+    match value {
+        Ok(Some(key)) if !key.trim().is_empty() => Ok(key),
+        Ok(_) => Err(FailureReason::LoginRequired),
+        Err(_) => Err(FailureReason::KeychainUnavailable),
+    }
+}
+
 /// 引擎 → 对话模型服务商。元宝走浏览器、秘塔用当前主模型，均不走这里。
 fn engine_provider(engine: EngineId) -> Option<LlmProvider> {
     match engine {
@@ -1229,6 +1235,27 @@ mod tests {
         assert!(browser_login_engine(EngineId::Yuanbao).is_ok());
         let error = browser_login_engine(EngineId::Doubao).expect_err("豆包没有浏览器登录窗口");
         assert_eq!(error.code.as_str(), "validation/failed");
+    }
+
+    /// 钥匙串「读失败」与「没配置」必须分开报（2026-12-12 报障的根因映射）。
+    #[test]
+    fn secret_value_or_reason_separates_keychain_errors_from_missing_keys() {
+        assert_eq!(
+            secret_value_or_reason(Err(StoreError::secret("keychain_busy"))),
+            Err(FailureReason::KeychainUnavailable)
+        );
+        assert_eq!(
+            secret_value_or_reason(Ok(None)),
+            Err(FailureReason::LoginRequired)
+        );
+        assert_eq!(
+            secret_value_or_reason(Ok(Some("   ".to_string()))),
+            Err(FailureReason::LoginRequired)
+        );
+        assert_eq!(
+            secret_value_or_reason(Ok(Some("sk-live".to_string()))),
+            Ok("sk-live".to_string())
+        );
     }
 
     /// `collection_task_delete` 的入参去重：重复 id 只留第一次出现，且**顺序不变**

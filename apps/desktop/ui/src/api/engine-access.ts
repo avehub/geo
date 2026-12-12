@@ -158,12 +158,25 @@ export interface LoginFailureTaskLike {
   failure_reason: string | null;
 }
 
-/** 因「需要登录」失败的引擎（按任务出现顺序去重）。 */
-export function loginRequiredEngines(tasks: readonly LoginFailureTaskLike[]): EngineId[] {
+/** 因指定失败原因失败的引擎（按任务出现顺序去重）。 */
+export function failedEnginesByReason(
+  tasks: readonly LoginFailureTaskLike[],
+  reason: string,
+): EngineId[] {
   const engines: EngineId[] = [];
   for (const task of tasks) {
-    if (task.status !== 'failed' || task.failure_reason !== 'login_required') continue;
+    if (task.status !== 'failed' || task.failure_reason !== reason) continue;
     if (!engines.includes(task.engine)) engines.push(task.engine);
   }
   return engines;
+}
+
+/** 因「需要登录」失败的引擎（按任务出现顺序去重）。 */
+export function loginRequiredEngines(tasks: readonly LoginFailureTaskLike[]): EngineId[] {
+  return failedEnginesByReason(tasks, 'login_required');
+}
+
+/** 因「钥匙串读取失败」失败的引擎（Key 在但读不出：重编 / 授权框取消或超时）。 */
+export function keychainFailedEngines(tasks: readonly LoginFailureTaskLike[]): EngineId[] {
+  return failedEnginesByReason(tasks, 'keychain_unavailable');
 }

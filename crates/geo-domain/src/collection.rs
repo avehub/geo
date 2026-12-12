@@ -72,6 +72,12 @@ pub enum FailureReason {
     Timeout,
     Blocked,
     LoginRequired,
+    /// 钥匙串**读取失败**（2026-12-12 报障新增）：Key 在钥匙串里、这一次没读出来
+    /// （重编过应用导致 ACL 失效、系统授权框被取消或超时、`keychain_busy`…）。
+    /// 与 `LoginRequired` 刻意分开：后者是「没配 Key」，界面上引导去配置；前者是
+    /// 「配了但读不出」，界面上引导重存 Key / 重启应用。混在一起会出现「队列说需要登录、
+    /// 接入弹窗说已接入」的自相矛盾。
+    KeychainUnavailable,
     EmptyAnswer,
     Transport,
 }

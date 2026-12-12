@@ -90,6 +90,7 @@ const collection = {
     timeout: '超时',
     blocked: '被拦截',
     login_required: '需要登录',
+    keychain_unavailable: '钥匙串读取失败',
     empty_answer: '空回答',
     transport: '传输错误',
   },
@@ -258,6 +259,11 @@ const collection = {
     loginFailedDesc:
       '这些引擎还没有完成接入，或 Key 已经失效。补上 / 更新 Key 或扫码登录后，直接点对应任务的「重跑」即可，不用重排整轮。',
     loginFailedEngines: '涉及的引擎：{{engines}}',
+    keychainFailedTitle: '有 {{count}} 条任务因「钥匙串读取失败」失败',
+    keychainFailedDesc:
+      'Key 通常还在钥匙串里，只是这一次没读出来：重编过应用、系统授权框被取消或超时都会这样。' +
+      '到「引擎接入」里重新保存一次 Key（重建本机授权），或重启应用后点「重跑」即可。',
+    keychainFailedEngines: '涉及的引擎：{{engines}}',
     notes: {
       doubao: '使用「火山方舟（豆包）」的 API Key；搜索与回答共用同一把 Key。',
       deepseek: '使用 DeepSeek 的 API Key；DeepSeek 没有官方搜索接口，会借用已配置的 Kimi / 百度搜索。',

@@ -91,6 +91,7 @@ export type FailureReason =
   | 'timeout'
   | 'blocked'
   | 'login_required'
+  | 'keychain_unavailable'
   | 'empty_answer'
   | 'transport';
 
@@ -99,6 +100,7 @@ export const FAILURE_REASON_VALUES = [
   'timeout',
   'blocked',
   'login_required',
+  'keychain_unavailable',
   'empty_answer',
   'transport',
 ] as const satisfies readonly FailureReason[];

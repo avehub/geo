@@ -23,7 +23,11 @@ import { useTranslation } from 'react-i18next';
 import * as collection from '../api/collection';
 import { runtime } from '../api/runtime';
 import { availableEngines } from '../api/build-flavor';
-import { engineAccessState, loginRequiredEngines } from '../api/engine-access';
+import {
+  engineAccessState,
+  keychainFailedEngines,
+  loginRequiredEngines,
+} from '../api/engine-access';
 import { describeIpcError } from '../api/errors';
 import type {
   EngineId,
@@ -180,6 +184,13 @@ export default function CollectionPage() {
     (task) => task.status === 'failed' && task.failure_reason === 'login_required',
   );
   const loginFailedEngines = loginRequiredEngines(loginFailed);
+  // 「钥匙串读取失败」是另一种堵法：Key 在钥匙串里、这一次没读出来（重编过应用、授权框被取消
+  // 或超时）。它**不吃**「引擎已接入就收起」那套收敛——接入状态明明是已接入，收掉等于谎报；
+  // 修法是到接入弹窗里重存一次 Key（重建本机授权）或重启应用，所以横幅常驻到任务重跑成功。
+  const keychainFailed = tasks.filter(
+    (task) => task.status === 'failed' && task.failure_reason === 'keychain_unavailable',
+  );
+  const keychainFailedEnginesList = keychainFailedEngines(keychainFailed);
 
   // 除了「引擎接入」「排一轮」两个弹窗，**有登录失败任务时也要查**：横幅得知道 Key 补上没有。
   // `secret_status` 只读钥匙串**元数据**（exists），不解密、也不弹系统授权框 ⇒ 默认查是安全的。
@@ -421,6 +432,32 @@ export default function CollectionPage() {
           </Card>
         </Col>
       </Row>
+
+      {keychainFailed.length > 0 && (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('collection.access.keychainFailedTitle', { count: keychainFailed.length })}
+          description={
+            <Space direction="vertical" size={2}>
+              <span>{t('collection.access.keychainFailedDesc')}</span>
+              <span>
+                {t('collection.access.keychainFailedEngines', {
+                  engines: keychainFailedEnginesList
+                    .map((engine) => enumLabel(t, 'collection.engines', engine))
+                    .join(' / '),
+                })}
+              </span>
+            </Space>
+          }
+          action={
+            <Button size="small" onClick={() => openAccess(keychainFailedEnginesList[0] ?? null)}>
+              {t('collection.access.open')}
+            </Button>
+          }
+        />
+      )}
 
       {loginBannerVisible && (
         <Alert

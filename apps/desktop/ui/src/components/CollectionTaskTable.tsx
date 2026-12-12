@@ -118,8 +118,10 @@ export default function CollectionTaskTable({
                     {enumLabel(t, 'collection.failureReasons', row.failure_reason)}
                   </Typography.Text>
                 )}
-                {/* 「需要登录」必须带一个能修的动作，否则用户只能看着失败原因。 */}
-                {row.failure_reason === 'login_required' && (
+                {/* 「需要登录」/「钥匙串读取失败」都必须带一个能修的动作：接入弹窗里
+                    前者能补 Key，后者有钥匙串错误面板与「重新保存 Key」的修法。 */}
+                {(row.failure_reason === 'login_required' ||
+                  row.failure_reason === 'keychain_unavailable') && (
                   <Button
                     type="link"
                     size="small"

@@ -133,7 +133,7 @@ describe('ReportPage · 生成之前', () => {
     renderPage();
     await waitLoaded();
 
-    expect(screen.getByText('选择一轮已完成的采集，再生成报告。')).toBeInTheDocument();
+    expect(screen.getByText('尚未生成报告：确认轮次为「已完成」后点「生成报告」即可预览。')).toBeInTheDocument();
     expect(screen.queryByText(/演示模式/)).not.toBeInTheDocument();
     expect(
       screen.getByText('排队中、采集中或失败的轮次不能出报告。'),

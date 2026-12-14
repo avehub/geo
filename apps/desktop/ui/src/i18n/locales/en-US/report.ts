@@ -14,7 +14,7 @@ const report: ResourceBundle['report'] = {
   round: 'Round',
   variant: 'Version',
   render: 'Render report',
-  empty: 'Pick a finished collection round, then render the report.',
+  empty: 'No report yet: once the round is finished, choose "Render report" to preview it.',
   roundUnavailable: 'Queued, running and failed rounds cannot produce a report.',
   includeEvidence: 'Include the evidence appendix',
   evidenceHint:

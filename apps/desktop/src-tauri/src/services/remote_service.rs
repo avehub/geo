@@ -35,8 +35,127 @@ use sqlx::SqlitePool;
 
 use crate::error::{err_codes, IpcError};
 
-/// 数据面根地址。`/client/v1/` 之下全部是匿名只读静态文件。
-pub const DEFAULT_BASE_URL: &str = "https://geo_api.gaodekuai.com/client/v1";
+/// **生产**数据面根地址。`/client/v1/` 之下全部是匿名只读静态文件。
+///
+/// 🔴 这是"生产包只能拉生产服务"的那一半：CI 里不注入任何 `GDK_*`，
+/// 于是 [`DEFAULT_BASE_URL`] 恒等于本常量（有单测钉住）。
+pub const PROD_BASE_URL: &str = "https://geo_api.gaodekuai.com/client/v1";
+
+/// 数据面根地址：构建期可由 `GDK_DATA_BASE_URL` 注入（非生产构建用）。
+///
+/// ```bash
+/// GDK_DATA_BASE_URL="https://geo-api-dev.gaodekuai.com/client/v1" pnpm tauri build --config src-tauri/tauri.dev.conf.json
+/// ```
+///
+/// 🔴 为什么是**编译期**而不是运行期开关：客户端是分发出去的东西，
+/// 运行期可改端点 == 用户的包能被重定向到任意服务器（后台侧的同一条纪律见
+/// gdk_geo_admin 的 AGENTS 不变量 N2）。所以这里只有"构建时选一套"，
+/// 没有任何运行期覆盖入口（不设 env 读取、不设配置文件、不设 UI 开关）。
+/// 🔴 不注入即完全等于旧行为（生产构建零变化）。
+pub const DEFAULT_BASE_URL: &str = match option_env!("GDK_DATA_BASE_URL") {
+    Some(url) => url,
+    None => PROD_BASE_URL,
+};
+
+/// **生产**内容签名公钥，仅用于[成对性自检](endpoint_key_pairing)。
+///
+/// 🔴 只在**非生产构建**里注入（生产构建里端点与公钥天然同套，无需比对）。
+/// 未登记时留空 → 自检降级为 `Unknown` 并如实上报，**绝不**假装通过。
+/// 与后台 `apps/admin-server/src/common/config/env.schema.ts` 的
+/// `PRODUCTION_FACTS.contentPublicKey` 是同一条纪律的两侧。
+pub const PROD_CONTENT_PUBLIC_KEY_B64: &str = match option_env!("GDK_PROD_CONTENT_PUBLIC_KEY") {
+    Some(key) => key,
+    None => "",
+};
+
+/// 端点与公钥错配时的稳定错误码（UI 与测试都按它断言，不解析文案）。
+pub const ERR_ENDPOINT_KEY_MISMATCH: &str = "endpoint_key_mismatch";
+
+/// 从 URL 里取 host（去掉 scheme、端口、路径）。非 URL 返回空串。
+///
+/// 🔴 不用 `url` crate：这里只需要"两个端点是不是同一台主机"这一个判断，
+/// 引一个依赖不如 12 行字符处理，且不会因解析失败而 panic。
+pub fn host_of(url: &str) -> String {
+    // 🔴 没有 scheme 就不是 URL：返回空串，让调用方按"未知端点"处理（fail visible），
+    //   而不是把整串垃圾当成 host —— 那会让一个畸形端点被判定成"某个非生产主机"。
+    let after_scheme = match url.find("://") {
+        Some(i) => &url[i + 3..],
+        None => return String::new(),
+    };
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    match authority.rfind('@') {
+        // 有 userinfo 时取 @ 之后的部分
+        Some(i) => authority[i + 1..]
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .to_string(),
+        None => authority.split(':').next().unwrap_or_default().to_string(),
+    }
+}
+
+/// 端点与内容公钥的**成对性**判定结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndpointPairing {
+    /// 生产端点 + 生产公钥（或未登记公钥时的生产端点）
+    Production,
+    /// 非生产端点 + 非生产公钥
+    NonProduction,
+    /// 🔴 两者不属于同一套环境：验签必然恒失败 → 静默回落内置 → 测试假绿
+    Mismatch,
+    /// 生产公钥尚未登记，无法判定非生产构建的成对性（如实上报，不冒充通过）
+    Unknown,
+}
+
+impl EndpointPairing {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Production => "production",
+            Self::NonProduction => "non_production",
+            Self::Mismatch => "mismatch",
+            Self::Unknown => "unknown",
+        }
+    }
+    pub fn is_production(&self) -> bool {
+        matches!(self, Self::Production)
+    }
+    /// "这是非生产构建吗"：`Unknown` 也算（它只出现在非生产端点上）。
+    /// 🔴 绝不能因为"判不出来"就当成生产 —— 那会让测试包看起来像正式包。
+    pub fn is_non_production_build(&self) -> bool {
+        !matches!(self, Self::Production)
+    }
+}
+
+/// 判定"端点 ↔ 内容公钥"是否属于同一套环境（plan Task E / 缺陷 F8）。
+///
+/// 为什么这条自检值得存在：错配的表现是**一切正常**——同步跑完、状态 degraded、
+/// 内容全部来自内置。开发的人会以为"测试环境没有新内容"，而真相是验签恒失败。
+/// 只有把端点与公钥当成一个**必须成对**的整体来断言，才能揭穿它。
+pub fn endpoint_key_pairing(
+    base_url: &str,
+    public_key: &str,
+    prod_public_key: &str,
+) -> EndpointPairing {
+    let prod_endpoint =
+        !host_of(base_url).is_empty() && host_of(base_url) == host_of(PROD_BASE_URL);
+    if prod_public_key.is_empty() {
+        // 生产公钥未登记：生产端点可以确定，非生产端点无法比对 → Unknown
+        return if prod_endpoint {
+            EndpointPairing::Production
+        } else {
+            EndpointPairing::Unknown
+        };
+    }
+    let prod_key = !public_key.is_empty() && public_key == prod_public_key;
+    match (prod_endpoint, prod_key) {
+        (true, true) => EndpointPairing::Production,
+        (false, false) => EndpointPairing::NonProduction,
+        _ => EndpointPairing::Mismatch,
+    }
+}
 
 /// 内容签名公钥（base64）。构建时注入：
 ///
@@ -152,6 +271,11 @@ pub struct RemoteEndpointConfig {
     pub default_base_url: String,
     pub public_key_configured: bool,
     pub timeout_secs: u64,
+    /// 🔴 端点↔公钥成对性（`production` / `non_production` / `mismatch` / `unknown`）。
+    /// UI 据此在非生产构建上常驻标识、在 `mismatch` 时标红并说明"远程内容一律按不可信处理"。
+    pub pairing: String,
+    /// 是否生产构建（UI 用它决定要不要显示环境角标）
+    pub is_production: bool,
 }
 
 /// 取数失败原因（稳定枚举）。
@@ -179,6 +303,8 @@ pub struct RemoteService {
     http: reqwest::Client,
     base_url: String,
     public_key: String,
+    /// 生产内容公钥（成对性自检的比对基准）。生产装配取编译期常量。
+    prod_public_key: String,
     verifier: SignatureVerifier,
 }
 
@@ -195,6 +321,27 @@ impl RemoteService {
             http: build_http_client(None),
             base_url: base_url.into(),
             public_key,
+            prod_public_key: PROD_CONTENT_PUBLIC_KEY_B64.to_string(),
+            verifier: Arc::new(move |data, sig| verify_signature(&key_for_verify, data, sig)),
+        }
+    }
+
+    /// 测试装配：可指定**生产公钥**以演练成对性判定（含 mismatch 分支）。
+    ///
+    /// 🔴 与既有 [`RemoteService::for_test`] 同一层（集成测试用），不联网。
+    pub fn for_test_with_pairing(
+        pool: SqlitePool,
+        base_url: String,
+        public_key: String,
+        prod_public_key: String,
+    ) -> Self {
+        let key_for_verify = public_key.clone();
+        Self {
+            pool,
+            http: build_http_client(None),
+            base_url,
+            public_key,
+            prod_public_key,
             verifier: Arc::new(move |data, sig| verify_signature(&key_for_verify, data, sig)),
         }
     }
@@ -208,6 +355,7 @@ impl RemoteService {
             http: build_http_client(proxy),
             base_url: DEFAULT_BASE_URL.to_string(),
             public_key,
+            prod_public_key: PROD_CONTENT_PUBLIC_KEY_B64.to_string(),
             verifier: Arc::new(move |data, sig| verify_signature(&key_for_verify, data, sig)),
         }
     }
@@ -219,6 +367,8 @@ impl RemoteService {
             http: build_http_client(None),
             base_url,
             public_key: String::new(),
+            // 测试装配不参与成对性判定（公钥为空 + 生产公钥为空 → Unknown，不拦截）
+            prod_public_key: String::new(),
             verifier,
         }
     }
@@ -272,6 +422,35 @@ impl RemoteService {
         let mut failed: Vec<FailedItem> = Vec::new();
         let status: SyncStatus;
         let mut error_code: Option<String> = None;
+
+        // 🔴 成对性自检（plan Task E / 缺陷 F8）：端点与内容公钥不属于同一套环境时，
+        //   **一个字节都不取**。这种组合的必然结果是"验签恒失败 + 静默回落内置"，
+        //   表现为同步跑通了、内容却全来自内置 —— 测试假绿，而且没人会去查。
+        //   所以这里显式 degraded + 稳定错误码，让 UI 能标红、让测试能断言。
+        if self.pairing() == EndpointPairing::Mismatch {
+            let finished_at = Utc::now().to_rfc3339();
+            let code = Some(ERR_ENDPOINT_KEY_MISMATCH.to_string());
+            self.repo()
+                .log_sync(&SyncLogEntry {
+                    id: None,
+                    started_at: started_at.clone(),
+                    finished_at: Some(finished_at.clone()),
+                    status: SyncStatus::Unavailable,
+                    changed_items: "[]".to_string(),
+                    degraded: true,
+                    error_code: code.clone(),
+                })
+                .await?;
+            return Ok(SyncReport {
+                status: SyncStatus::Unavailable.as_str().to_string(),
+                changed: Vec::new(),
+                failed: Vec::new(),
+                degraded: true,
+                started_at,
+                finished_at,
+                error_code: code,
+            });
+        }
 
         match self.fetch("manifest.json", MAX_MANIFEST_BYTES).await {
             Err(err) => {
@@ -621,12 +800,20 @@ impl RemoteService {
     }
 
     pub fn endpoint_config(&self) -> RemoteEndpointConfig {
+        let pairing = self.pairing();
         RemoteEndpointConfig {
             base_url: self.base_url.clone(),
             default_base_url: DEFAULT_BASE_URL.to_string(),
             public_key_configured: !self.public_key.is_empty(),
             timeout_secs: SYNC_TIMEOUT.as_secs(),
+            pairing: pairing.as_str().to_string(),
+            is_production: pairing.is_production(),
         }
+    }
+
+    /// 当前端点与公钥的成对性。
+    pub fn pairing(&self) -> EndpointPairing {
+        endpoint_key_pairing(&self.base_url, &self.public_key, &self.prod_public_key)
     }
 }
 
@@ -737,4 +924,89 @@ mod tests {
         apply_compliance_terms(None);
         assert!(geo_domain::compliance::check("这里出现远程新词").is_ok());
     }
+
+    // ================================================================
+    // 环境端点与"端点↔公钥成对性"（gdk_geo_admin plan Task E / 缺陷 F8、F9）
+    //
+    // 🔴 这两组测试守的是用户的硬约束：**生产包只能拉生产服务，测试包只能拉测试服务**。
+    //   客户端是分发出去的东西，运行期没有改端点的入口，所以绑定必须发生在编译期；
+    //   而"端点是非生产、公钥却是生产的"这种错配最阴险 —— 它会验签恒失败并静默回落内置，
+    //   表现为"测试跑通了"，其实一条远程内容都没验到。
+    // ================================================================
+
+    #[test]
+    fn default_endpoint_equals_production_when_no_env_injected() {
+        // 🔴 "生产构建零行为变化"是第一验收项：CI 里不注入 GDK_*，
+        //   这条断言就是回归网。改了它等于改了现网客户端的取数地址。
+        assert_eq!(PROD_BASE_URL, "https://geo_api.gaodekuai.com/client/v1");
+        assert_eq!(DEFAULT_BASE_URL, PROD_BASE_URL);
+    }
+
+    #[test]
+    fn endpoint_pairing_distinguishes_production_from_non_production() {
+        let prod_key = "RWStProductionKeyXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX=";
+        let dev_key = "RWStDevKeyYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY=";
+        let dev_url = "https://geo-api-dev.gaodekuai.com/client/v1";
+
+        assert_eq!(
+            endpoint_key_pairing(PROD_BASE_URL, prod_key, prod_key),
+            EndpointPairing::Production
+        );
+        assert_eq!(
+            endpoint_key_pairing(dev_url, dev_key, prod_key),
+            EndpointPairing::NonProduction
+        );
+    }
+
+    #[test]
+    fn endpoint_key_mismatch_is_flagged_not_silently_accepted() {
+        let prod_key = "RWStProductionKeyXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX=";
+        let dev_key = "RWStDevKeyYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY=";
+        let dev_url = "https://geo-api-dev.gaodekuai.com/client/v1";
+
+        // 非生产端点 + 生产公钥 → 验签恒失败 → 全部回落内置（测试假绿）
+        assert_eq!(
+            endpoint_key_pairing(dev_url, prod_key, prod_key),
+            EndpointPairing::Mismatch
+        );
+        // 反向同样危险：生产端点 + 非生产公钥 → 生产客户端拒收全部远程内容
+        assert_eq!(
+            endpoint_key_pairing(PROD_BASE_URL, dev_key, prod_key),
+            EndpointPairing::Mismatch
+        );
+    }
+
+    #[test]
+    fn unregistered_production_key_yields_unknown_not_production() {
+        // 🔴 与后台 env.schema.ts 同口径：登记缺失就**跳过并说明**，不假装检查过。
+        //   绝不能因为"没登记"就判成 Production —— 那会让非生产构建看起来像生产。
+        let dev_url = "https://geo-api-dev.gaodekuai.com/client/v1";
+        assert_eq!(
+            endpoint_key_pairing(dev_url, "RWStAnything=", ""),
+            EndpointPairing::Unknown
+        );
+        assert_eq!(
+            endpoint_key_pairing(PROD_BASE_URL, "RWStAnything=", ""),
+            EndpointPairing::Production
+        );
+        assert!(!EndpointPairing::Unknown.is_production());
+        assert!(EndpointPairing::Unknown.is_non_production_build());
+    }
+
+    #[test]
+    fn host_of_extracts_host_and_tolerates_garbage() {
+        assert_eq!(
+            host_of("https://geo_api.gaodekuai.com/client/v1"),
+            "geo_api.gaodekuai.com"
+        );
+        assert_eq!(
+            host_of("https://geo-api-dev.gaodekuai.com:443/client/v1"),
+            "geo-api-dev.gaodekuai.com"
+        );
+        assert_eq!(host_of("不是 URL"), "");
+    }
+
+    // 🔴 "错配时同步必须 fail closed 且不发网络请求"这条需要真 DB 与真 sync，
+    //   放在集成测试 `apps/desktop/src-tauri/tests/remote_service.rs` 里
+    //   （与本仓既有 wiremock 用例同一层，符合 AGENTS 规则 2：测试禁止联网）。
 }

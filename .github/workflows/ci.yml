@@ -106,6 +106,24 @@ jobs:
       - name: Build Tauri bundle (unsigned)
         working-directory: apps/desktop
         run: pnpm dlx @tauri-apps/cli@2.11.4 build
+      # 🔴 交付物环境串味门禁（对应 gdk_geo_admin plan Task E / 不变量 N2）：
+      #    本 job **不注入**任何 GDK_*，所以它就是生产构建路径 ——
+      #    产物里绝不能出现测试环境端点。
+      #    🔴 反方向（"dev 产物里没有生产域名"）**不能**这样断言：PROD_BASE_URL 常量
+      #    必须留在二进制里，它是端点↔公钥成对性自检的比对基准。
+      #    dev 构建那侧改由 scripts/build-dev.sh 做**正向**断言（注入的端点确实进了产物）。
+      - name: 🔴 生产产物不得含测试环境端点
+        shell: bash
+        run: |
+          BIN=$(find target/release -maxdepth 1 -type f \( -name 'geo-desktop' -o -name 'geo-desktop.exe' \) | head -1)
+          [ -n "$BIN" ] || { echo "🔴 找不到可执行产物，无法做串味断言"; exit 1; }
+          if strings "$BIN" 2>/dev/null | grep -nE 'geo-api-dev\.gaodekuai\.com|geo-api-stg\.gaodekuai\.com' ; then
+            echo '🔴 生产构建的产物里出现测试环境端点 —— 构建被注入了 GDK_DATA_BASE_URL'; exit 1
+          fi
+          echo "✅ $BIN 内 0 处测试环境端点"
+          # 端点单测：不注入环境变量时 DEFAULT_BASE_URL 必须逐字符等于生产端点
+          cargo test -p geo-desktop --lib remote_service
+
       # ⚠ 产物路径是 **workspace 根**的 target/，不是 apps/desktop/src-tauri/target/。
       # cargo 的 target 目录由 workspace 根（本仓库根 Cargo.toml 的 [workspace]）决定，
       # 实测 2026-11-10：bundle 落在 <repo>/target/release/bundle/。

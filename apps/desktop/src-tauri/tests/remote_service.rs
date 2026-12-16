@@ -266,3 +266,90 @@ async fn status_reports_builtin_versions_and_never_claims_remote() {
     assert!(!status.builtin_versions.is_empty());
     assert!(status.items.is_empty());
 }
+
+// ============================================================================
+// 🔴 环境端点的"成对性"（gdk_geo_admin plan Task E / 缺陷 F8、F9）
+//
+// 用户的硬约束是：**生产包只能拉生产服务，测试包只能拉测试服务**。
+// 客户端是分发出去的产物，运行期没有改端点的入口，所以绑定发生在编译期；
+// 而"端点是非生产、公钥却是生产的"这种错配最阴险 —— 验签恒失败 + 静默回落内置，
+// 表现为"同步跑通了、只是没有新内容"，没人会去查。下面两条把它钉死。
+// ============================================================================
+
+/// 错配时同步必须 fail closed，且**一个 HTTP 请求都不发**。
+#[tokio::test(flavor = "multi_thread")]
+async fn endpoint_key_mismatch_blocks_sync_without_any_request() {
+    use geo_desktop_lib::services::remote_service::{EndpointPairing, ERR_ENDPOINT_KEY_MISMATCH};
+
+    let server = MockServer::start().await;
+    // 🔴 expect(0)：如果实现"先发请求再判定"，wiremock 会在 server drop 时 panic。
+    Mock::given(method("GET"))
+        .and(path("/client/v1/manifest.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(manifest_json(
+            9,
+            &sha256_hex(b"{}"),
+            OK_SIG,
+        )))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let pool = open_in_memory().await.expect("内存库");
+    let prod_key = "RWStProductionPublicKeyForPairingTestAAAAAAAAAAAAA=";
+    let svc = RemoteService::for_test_with_pairing(
+        pool.clone(),
+        format!("{}/client/v1", server.uri()), // 非生产端点
+        prod_key.to_string(),                  // 却是生产公钥 → Mismatch
+        prod_key.to_string(),
+    );
+    assert_eq!(svc.pairing(), EndpointPairing::Mismatch);
+
+    let report = svc.sync().await.expect("错配应返回 Ok(degraded)，不是 Err");
+    assert_eq!(report.status, "unavailable");
+    assert!(report.degraded, "错配必须 degraded（回落内置）");
+    assert_eq!(
+        report.error_code.as_deref(),
+        Some(ERR_ENDPOINT_KEY_MISMATCH)
+    );
+    assert!(report.changed.is_empty(), "错配时不得接受任何远程内容");
+
+    // UI 拿到的端点配置必须自证错配（据此标红），且**不**声称自己是生产构建
+    let cfg = svc.endpoint_config();
+    assert_eq!(cfg.pairing, "mismatch");
+    assert!(!cfg.is_production);
+}
+
+/// 端点与公钥同属一套（都非生产）时，同步照常工作 —— 自检不得误伤正常路径。
+#[tokio::test(flavor = "multi_thread")]
+async fn matching_non_production_pairing_still_syncs_normally() {
+    use geo_desktop_lib::services::remote_service::EndpointPairing;
+
+    let server = MockServer::start().await;
+    let body = br#"{"schema_version":1,"version":7}"#.to_vec();
+    let sha = sha256_hex(&body);
+    Mock::given(method("GET"))
+        .and(path("/client/v1/manifest.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(manifest_json(3, &sha, OK_SIG)))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/client/v1/release.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+        .mount(&server)
+        .await;
+
+    let pool = open_in_memory().await.expect("内存库");
+    let dev_key = "RWStDevPublicKeyForPairingTestBBBBBBBBBBBBBBBBBBBBB=";
+    let prod_key = "RWStProductionPublicKeyForPairingTestAAAAAAAAAAAAA=";
+    let svc = RemoteService::for_test_with_pairing(
+        pool.clone(),
+        format!("{}/client/v1", server.uri()),
+        dev_key.to_string(), // 非生产端点 + 非生产公钥 → NonProduction（成对）
+        prod_key.to_string(),
+    );
+    assert_eq!(svc.pairing(), EndpointPairing::NonProduction);
+
+    let report = svc.sync().await.expect("成对时同步应正常");
+    assert_ne!(report.error_code.as_deref(), Some("endpoint_key_mismatch"));
+    assert_eq!(svc.endpoint_config().pairing, "non_production");
+}

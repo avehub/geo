@@ -2,14 +2,19 @@
 
 mod support;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use geo_domain::{
     ArticleDirectionDraft, ArticleDirectionStatus, ArticleListQuery, ArticleReviewRequest,
     ArticleScheduleDraft, ArticleSource, ArticleStatus, ArticleTemplateBindings,
     ArticleTemplateDraft, ProjectId,
 };
-use support::{now, openai_response, sample_draft, state_with_bodies};
+use geo_store::{SecretStore, StoreError};
+use support::{now, openai_response, sample_draft, state_with_bodies, test_fetcher, OfflineTransport};
 
 use geo_desktop_lib::services::{ArticleService, ProjectService};
+use geo_desktop_lib::state::{AppState, LlmFactory};
 
 async fn seed_project(state: &geo_desktop_lib::state::AppState) -> ProjectId {
     ProjectService::new(state.pool.clone())
@@ -491,6 +496,82 @@ async fn due_schedule_generates_article_and_advances_even_on_duplicate() {
         .await
         .expect("文章");
     assert_eq!(articles.len(), 1);
+}
+
+/// 启动时的排期扫描只允许读进程内缓存：Key 还没在本进程解密过时，
+/// 不得为了「看看能不能跑」去碰钥匙串（macOS 会弹登录密码授权框）。
+#[derive(Debug, Default)]
+struct ColdSecretStore {
+    gets: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl SecretStore for ColdSecretStore {
+    fn cached(&self, _key: &str) -> Option<String> {
+        None
+    }
+
+    async fn set(&self, _key: &str, _value: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+
+    async fn get(&self, _key: &str) -> Result<Option<String>, StoreError> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
+        Err(StoreError::secret("must_not_decrypt"))
+    }
+
+    async fn exists(&self, _key: &str) -> Result<bool, StoreError> {
+        Ok(true)
+    }
+
+    async fn delete(&self, _key: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn due_schedule_skips_without_cached_key_and_never_decrypts() {
+    let secrets = Arc::new(ColdSecretStore::default());
+    let pool = geo_store::open_in_memory().await.expect("内存库可用");
+    let state = AppState::for_test(
+        pool,
+        secrets.clone(),
+        Arc::new(LlmFactory::new(OfflineTransport::new())),
+        test_fetcher(),
+    );
+
+    let project_id = seed_project(&state).await;
+    let direction_id = seed_direction(&state, project_id).await;
+    let service = ArticleService::from_state(&state);
+    let template_id = seed_template(&state, project_id, &direction_id).await;
+    let schedule = service
+        .save_schedule(
+            project_id,
+            ArticleScheduleDraft {
+                id: None,
+                template_id,
+                freq: "daily".to_string(),
+                time: "09:30".to_string(),
+                weekday: None,
+                enabled: true,
+            },
+            now(),
+        )
+        .await
+        .expect("排期");
+    let past = now() - chrono::Duration::days(1);
+    sqlx::query("UPDATE article_schedules SET next_run_at = ? WHERE id = ?")
+        .bind(past.to_rfc3339_opts(chrono::SecondsFormat::Nanos, true))
+        .bind(&schedule.id)
+        .execute(&state.pool)
+        .await
+        .expect("置为到点");
+
+    assert_eq!(service.run_due(now()).await.expect("调度"), 0);
+    assert_eq!(secrets.gets.load(Ordering::SeqCst), 0, "后台调度不得解密");
+    let schedules = service.schedules(project_id).await.expect("排期");
+    assert_eq!(schedules[0].run_count, 0, "跳过后排期不得推进");
+    assert_eq!(schedules[0].next_run_at, Some(past), "下次运行时间保持原值");
 }
 
 #[tokio::test]

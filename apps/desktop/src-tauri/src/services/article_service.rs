@@ -67,6 +67,24 @@ impl ArticleService {
         Ok(self.llm.client(config, &api_key))
     }
 
+    /// 后台调度只允许使用**本进程已经解密过**的 Key。
+    ///
+    /// 冷启动时缓存为空 ⇒ 返回 `None`，调度器原地等待下一分钟，不去碰钥匙串。
+    /// 用户主动生成过文章 / 测试过连接后，`SecretStore::set` / `get` 会热缓存，
+    /// 下一次调度自然恢复。这样登录密码授权框只可能由用户动作触发。
+    async fn cached_client(&self) -> Result<Option<LlmClient>, IpcError> {
+        let settings = SettingsRepo::new(self.pool.clone()).get().await?;
+        let config = LlmFactory::config_from_settings(&settings)?;
+        let Some(api_key) = self
+            .secrets
+            .cached(&config.secret_ref)
+            .filter(|key| !key.trim().is_empty())
+        else {
+            return Ok(None);
+        };
+        Ok(Some(self.llm.client(config, &api_key)))
+    }
+
     async fn require_project(&self, project_id: ProjectId) -> Result<(), IpcError> {
         self.projects().get(project_id).await?;
         Ok(())
@@ -575,8 +593,21 @@ impl ArticleService {
     }
 
     /// 调度器每分钟调用一次：跑所有到点排期，返回本次生成的文章数。
+    ///
+    /// 🔴 启动零解密：到点排期存在时，先看模型 Key 是否已在进程内缓存；
+    /// 没有就整轮跳过（排期保持到点状态），绝不调用 `SecretStore::get`。
     pub async fn run_due(&self, now: DateTime<Utc>) -> Result<usize, IpcError> {
         let schedules = self.repo().due_schedules(now).await?;
+        if schedules.is_empty() {
+            return Ok(0);
+        }
+        if self.cached_client().await?.is_none() {
+            tracing::debug!(
+                due = schedules.len(),
+                "article scheduler deferred until a model key is cached"
+            );
+            return Ok(0);
+        }
         let mut created = 0;
         for schedule in schedules {
             let project_id = schedule.project_id;

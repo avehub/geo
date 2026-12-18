@@ -1231,7 +1231,6 @@ async fn gsc_daily_refresh_skips_without_cached_token_and_never_decrypts() {
     assert_eq!(transport.requests().len(), 0, "后台拉取不得解密 token");
 }
 
-
 #[tokio::test]
 async fn bing_fetch_maps_query_stats_case_insensitively() {
     let transport = ScriptedTransport::new(vec![bing_stats_body()]);

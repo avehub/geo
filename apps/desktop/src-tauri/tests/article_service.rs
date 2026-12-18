@@ -11,7 +11,9 @@ use geo_domain::{
     ArticleTemplateDraft, ProjectId,
 };
 use geo_store::{SecretStore, StoreError};
-use support::{now, openai_response, sample_draft, state_with_bodies, test_fetcher, OfflineTransport};
+use support::{
+    now, openai_response, sample_draft, state_with_bodies, test_fetcher, OfflineTransport,
+};
 
 use geo_desktop_lib::services::{ArticleService, ProjectService};
 use geo_desktop_lib::state::{AppState, LlmFactory};

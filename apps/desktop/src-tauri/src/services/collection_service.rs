@@ -343,7 +343,10 @@ impl CollectionService {
         let mut resumed = Vec::new();
         for id in &ids {
             if !self.round_keys_cached(id).await? {
-                tracing::debug!(round_id = id.as_str(), "resume deferred until keys are cached");
+                tracing::debug!(
+                    round_id = id.as_str(),
+                    "resume deferred until keys are cached"
+                );
                 continue;
             }
             if let Err(error) = self.execute_round_with(id, false).await {
@@ -577,7 +580,9 @@ impl CollectionService {
         if engine == EngineId::Metaso {
             let main_provider =
                 LlmProvider::parse(&settings.model.provider).ok_or(FailureReason::LoginRequired)?;
-            let answer = self.answer_client(settings, main_provider, allow_decrypt).await?;
+            let answer = self
+                .answer_client(settings, main_provider, allow_decrypt)
+                .await?;
             let key = self.secret_for_name("metaso", allow_decrypt).await?;
             return Ok(EngineBundle {
                 answer,
@@ -591,7 +596,9 @@ impl CollectionService {
             });
         }
         let provider = engine_provider(engine).ok_or(FailureReason::LoginRequired)?;
-        let answer = self.answer_client(settings, provider, allow_decrypt).await?;
+        let answer = self
+            .answer_client(settings, provider, allow_decrypt)
+            .await?;
         match engine {
             EngineId::Qwen => Ok(EngineBundle {
                 answer,

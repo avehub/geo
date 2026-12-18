@@ -264,7 +264,18 @@ impl CollectionService {
     }
 
     /// 后台执行一轮：逐引擎、逐任务顺序跑（频控优先，不并发打上游）。
+    ///
+    /// 用户主动启动 / 重跑走这里；后台续跑走 [`Self::execute_round_with`] 且
+    /// `allow_decrypt = false`，只允许命中进程内缓存。
     pub async fn execute_round(&self, round_id: &str) -> Result<(), IpcError> {
+        self.execute_round_with(round_id, true).await
+    }
+
+    async fn execute_round_with(
+        &self,
+        round_id: &str,
+        allow_decrypt: bool,
+    ) -> Result<(), IpcError> {
         let mut round = self.require_round(round_id).await?;
         if round.status == RoundStatus::Succeeded
             || round.status == RoundStatus::Partial
@@ -287,7 +298,7 @@ impl CollectionService {
                     .await?;
                 continue;
             }
-            let bundle = self.engine_bundle(&settings, engine).await;
+            let bundle = self.engine_bundle(&settings, engine, allow_decrypt).await;
             let interval = std::time::Duration::from_millis(settings.rate_limit.min_interval_ms);
             let mut first_task = true;
             for mut task in tasks.iter().filter(|task| task.engine == engine).cloned() {
@@ -318,7 +329,10 @@ impl CollectionService {
     }
 
     /// 启动时续跑：把上次没跑完的轮次（`queued` / `running`）按轮次顺序跑完。
-    /// 单轮失败不阻断其它轮次；返回本轮尝试续跑的轮次 id。
+    ///
+    /// 🔴 后台零解密：先检查本轮涉及的 Key 是否都已在**进程内缓存**；
+    /// 有任何一个没缓存就整轮跳过（保持原状态），等用户在本进程里用过 Key 后，
+    /// 下一轮轮询再续。单轮失败不阻断其它轮次；返回实际尝试续跑的轮次 id。
     pub async fn resume_pending(&self) -> Result<Vec<String>, IpcError> {
         let ids: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM collection_rounds WHERE status IN ('queued', 'running') \
@@ -326,16 +340,59 @@ impl CollectionService {
         )
         .fetch_all(&self.pool)
         .await?;
+        let mut resumed = Vec::new();
         for id in &ids {
-            if let Err(error) = self.execute_round(id).await {
+            if !self.round_keys_cached(id).await? {
+                tracing::debug!(round_id = id.as_str(), "resume deferred until keys are cached");
+                continue;
+            }
+            if let Err(error) = self.execute_round_with(id, false).await {
                 tracing::warn!(
                     round_id = id.as_str(),
                     code = error.code.as_str(),
                     "resume collection round failed"
                 );
             }
+            resumed.push(id.clone());
         }
-        Ok(ids)
+        Ok(resumed)
+    }
+
+    /// 续跑前的缓存预检：只读 `SecretStore::cached`，绝不调用 `get`。
+    async fn round_keys_cached(&self, round_id: &str) -> Result<bool, IpcError> {
+        let round = self.require_round(round_id).await?;
+        let settings = SettingsRepo::new(self.pool.clone()).get().await?;
+        for engine in &round.engine_scope {
+            match engine {
+                EngineId::Yuanbao => {}
+                EngineId::Metaso => {
+                    let Some(provider) = LlmProvider::parse(&settings.model.provider) else {
+                        return Ok(false);
+                    };
+                    if !self.cached_secret(&geo_store::secret_ref("llm", provider.as_str()))
+                        || !self.cached_secret(&geo_store::secret_ref("llm", "metaso"))
+                    {
+                        return Ok(false);
+                    }
+                }
+                _ => {
+                    let Some(provider) = engine_provider(*engine) else {
+                        return Ok(false);
+                    };
+                    if !self.cached_secret(&geo_store::secret_ref("llm", provider.as_str())) {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn cached_secret(&self, key: &str) -> bool {
+        self.secrets
+            .cached(key)
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false)
     }
 
     /// 重跑一条失败任务（尝试次数 +1），返回更新后的任务。
@@ -364,7 +421,7 @@ impl CollectionService {
             self.parse_round_quietly(&task.round_id).await;
             return Ok(task);
         }
-        match self.engine_bundle(&settings, task.engine).await {
+        match self.engine_bundle(&settings, task.engine, true).await {
             Ok(bundle) => {
                 self.execute_task(
                     &task.round_id.clone(),
@@ -471,14 +528,33 @@ impl CollectionService {
     }
 
     /// 取某个 provider 的 Key。找不到就回 `LoginRequired`，不把 Key 带进错误。
-    async fn secret_for_provider(&self, provider: LlmProvider) -> Result<String, FailureReason> {
+    ///
+    /// `allow_decrypt = false` 是后台续跑：只读进程内缓存，未命中时按“未配置”
+    /// 返回，绝不触发钥匙串解密。
+    async fn secret_for_provider(
+        &self,
+        provider: LlmProvider,
+        allow_decrypt: bool,
+    ) -> Result<String, FailureReason> {
         let reference = geo_store::secret_ref("llm", provider.as_str());
-        secret_value_or_reason(self.secrets.get(&reference).await)
+        if allow_decrypt {
+            secret_value_or_reason(self.secrets.get(&reference).await)
+        } else {
+            cached_secret_value(self.secrets.cached(&reference))
+        }
     }
 
-    async fn secret_for_name(&self, name: &str) -> Result<String, FailureReason> {
+    async fn secret_for_name(
+        &self,
+        name: &str,
+        allow_decrypt: bool,
+    ) -> Result<String, FailureReason> {
         let reference = geo_store::secret_ref("llm", name);
-        secret_value_or_reason(self.secrets.get(&reference).await)
+        if allow_decrypt {
+            secret_value_or_reason(self.secrets.get(&reference).await)
+        } else {
+            cached_secret_value(self.secrets.cached(&reference))
+        }
     }
 
     /// 按引擎装配「搜索 + 回答」两只客户端。
@@ -492,6 +568,7 @@ impl CollectionService {
         &self,
         settings: &geo_store::AppSettings,
         engine: EngineId,
+        allow_decrypt: bool,
     ) -> Result<EngineBundle, FailureReason> {
         if engine == EngineId::Yuanbao {
             // 元宝走浏览器自动化，由 `execute_yuanbao_*` 单独处理；这里只用于类型穷尽。
@@ -500,8 +577,8 @@ impl CollectionService {
         if engine == EngineId::Metaso {
             let main_provider =
                 LlmProvider::parse(&settings.model.provider).ok_or(FailureReason::LoginRequired)?;
-            let answer = self.answer_client(settings, main_provider).await?;
-            let key = self.secret_for_name("metaso").await?;
+            let answer = self.answer_client(settings, main_provider, allow_decrypt).await?;
+            let key = self.secret_for_name("metaso", allow_decrypt).await?;
             return Ok(EngineBundle {
                 answer,
                 search: Some(SearchClient::new(
@@ -514,7 +591,7 @@ impl CollectionService {
             });
         }
         let provider = engine_provider(engine).ok_or(FailureReason::LoginRequired)?;
-        let answer = self.answer_client(settings, provider).await?;
+        let answer = self.answer_client(settings, provider, allow_decrypt).await?;
         match engine {
             EngineId::Qwen => Ok(EngineBundle {
                 answer,
@@ -523,13 +600,13 @@ impl CollectionService {
                 channel: EngineChannel::OfficialApi,
             }),
             EngineId::Kimi => Ok(self
-                .search_bundle(answer, SearchEngine::Kimi, provider)
+                .search_bundle(answer, SearchEngine::Kimi, provider, allow_decrypt)
                 .await?),
             EngineId::Doubao => Ok(self
-                .search_bundle(answer, SearchEngine::Doubao, provider)
+                .search_bundle(answer, SearchEngine::Doubao, provider, allow_decrypt)
                 .await?),
             EngineId::BaiduAi => Ok(self
-                .search_bundle(answer, SearchEngine::Baidu, provider)
+                .search_bundle(answer, SearchEngine::Baidu, provider, allow_decrypt)
                 .await?),
             EngineId::Deepseek => {
                 // DeepSeek 没有官方搜索接口：优先借 Kimi，其次百度；都没有就退回纯对话。
@@ -537,7 +614,7 @@ impl CollectionService {
                     (LlmProvider::Moonshot, SearchEngine::Kimi),
                     (LlmProvider::BaiduQianfan, SearchEngine::Baidu),
                 ] {
-                    if let Ok(key) = self.secret_for_provider(candidate).await {
+                    if let Ok(key) = self.secret_for_provider(candidate, allow_decrypt).await {
                         return Ok(EngineBundle {
                             answer,
                             search: Some(SearchClient::new(
@@ -566,8 +643,9 @@ impl CollectionService {
         answer: LlmClient,
         search_engine: SearchEngine,
         provider: LlmProvider,
+        allow_decrypt: bool,
     ) -> Result<EngineBundle, FailureReason> {
-        let key = self.secret_for_provider(provider).await?;
+        let key = self.secret_for_provider(provider, allow_decrypt).await?;
         Ok(EngineBundle {
             answer,
             search: Some(SearchClient::new(search_engine, key, self.llm.transport())),
@@ -581,6 +659,7 @@ impl CollectionService {
         &self,
         settings: &geo_store::AppSettings,
         provider: LlmProvider,
+        allow_decrypt: bool,
     ) -> Result<LlmClient, FailureReason> {
         let mut settings = settings.clone();
         let configured = LlmProvider::parse(&settings.model.provider) == Some(provider);
@@ -593,7 +672,7 @@ impl CollectionService {
         let mut config = LlmFactory::config_from_settings(&settings)
             .map_err(|_| FailureReason::LoginRequired)?;
         config.max_retries = u32::from(settings.rate_limit.retry_max);
-        let api_key = self.secret_for_provider(provider).await?;
+        let api_key = self.secret_for_provider(provider, allow_decrypt).await?;
         Ok(self.llm.client(config, &api_key))
     }
 
@@ -1159,6 +1238,12 @@ fn browser_login_engine(engine: EngineId) -> Result<(), IpcError> {
 /// 或超时、`keychain_busy`…），Key 可能好好躺在钥匙串里 ⇒ 回 `KeychainUnavailable`，
 /// 界面引导「重存 Key / 重启后重跑」；只有「没存 / 存了空白」才是 `LoginRequired`（引导去配置）。
 /// 混成一种就会出现「队列说需要登录、接入弹窗说已接入」的自相矛盾。
+fn cached_secret_value(value: Option<String>) -> Result<String, FailureReason> {
+    value
+        .filter(|value| !value.trim().is_empty())
+        .ok_or(FailureReason::LoginRequired)
+}
+
 fn secret_value_or_reason(
     value: Result<Option<String>, StoreError>,
 ) -> Result<String, FailureReason> {

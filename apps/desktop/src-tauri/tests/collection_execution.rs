@@ -2,15 +2,20 @@
 
 mod support;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use geo_domain::{
     CollectionStatus, EngineId, IntentCategory, ProjectId, PromptItem, PromptSet, RoundStatus,
 };
-use geo_store::{PromptSetRepo, SecretStore};
+use geo_store::{PromptSetRepo, SecretStore, StoreError};
 use support::{
-    now, openai_response, sample_draft, state_with_transport, ScriptedTransport, TEST_API_KEY,
+    now, openai_response, sample_draft, state_with_transport, test_fetcher, OfflineTransport,
+    ScriptedTransport, TEST_API_KEY,
 };
 
 use geo_desktop_lib::services::{CollectionService, CollectionStartOptions, ProjectService};
+use geo_desktop_lib::state::{AppState, LlmFactory};
 
 fn parse_body() -> String {
     openai_response(
@@ -234,6 +239,64 @@ async fn start_validates_scope_repeat_and_prompt_set() {
         .expect_err("题库不存在");
     assert_eq!(missing.code, "prompt_set/not_found");
     assert_eq!(missing.params["kind"], "prompt_set");
+}
+
+/// 冷启动续跑：Key 还没在本进程解密过 ⇒ 轮次保持 queued，且绝不调用 get()。
+#[derive(Debug, Default)]
+struct ColdSecretStore {
+    gets: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl SecretStore for ColdSecretStore {
+    fn cached(&self, _key: &str) -> Option<String> {
+        None
+    }
+
+    async fn set(&self, _key: &str, _value: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+
+    async fn get(&self, _key: &str) -> Result<Option<String>, StoreError> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
+        Err(StoreError::secret("must_not_decrypt"))
+    }
+
+    async fn exists(&self, _key: &str) -> Result<bool, StoreError> {
+        Ok(true)
+    }
+
+    async fn delete(&self, _key: &str) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn resume_pending_skips_cold_cache_and_never_decrypts() {
+    let secrets = Arc::new(ColdSecretStore::default());
+    let pool = geo_store::open_in_memory().await.expect("内存库可用");
+    let state = AppState::for_test(
+        pool,
+        secrets.clone(),
+        Arc::new(LlmFactory::new(OfflineTransport::new())),
+        test_fetcher(),
+    );
+    let (project_id, set_id) = seed_set(&state, 1).await;
+    let service = CollectionService::from_state(&state);
+    let round = service
+        .start(project_id, options(&set_id, vec![EngineId::Deepseek], 1))
+        .await
+        .expect("排一轮");
+
+    let resumed = service.resume_pending().await.expect("续跑");
+    assert!(resumed.is_empty(), "冷缓存不得尝试任何轮次");
+    assert_eq!(secrets.gets.load(Ordering::SeqCst), 0, "续跑不得解密");
+    let round = geo_store::CollectionRepo::new(state.pool.clone())
+        .round(&round.id)
+        .await
+        .expect("轮次")
+        .expect("存在");
+    assert_eq!(round.status, RoundStatus::Queued);
 }
 
 #[tokio::test]

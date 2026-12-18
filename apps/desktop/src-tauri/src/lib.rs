@@ -112,18 +112,30 @@ pub fn run() {
                     tracing::info!(refreshed = bing, "Bing daily refresh finished");
                 }
             });
-            // 断点续跑：上次退出时停在 queued / running 的轮次，启动后接着跑。
+            // 断点续跑：上次退出时停在 queued / running 的轮次。
+            // 🔴 启动零解密：`resume_pending` 只读进程内密钥缓存；冷启动先跳过，
+            // 之后每分钟重试，用户在本进程里用过 Key 后再续跑。
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let service = {
-                    let state = handle.state::<AppState>();
-                    services::CollectionService::from_state(&state)
-                };
-                if let Err(error) = service.resume_pending().await {
-                    tracing::warn!(
-                        code = error.code.as_str(),
-                        "resume pending collections failed"
-                    );
+                let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+                loop {
+                    interval.tick().await;
+                    let service = {
+                        let state = handle.state::<AppState>();
+                        services::CollectionService::from_state(&state)
+                    };
+                    match service.resume_pending().await {
+                        Ok(resumed) if !resumed.is_empty() => {
+                            tracing::info!(rounds = resumed.len(), "resumed pending collections");
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!(
+                                code = error.code.as_str(),
+                                "resume pending collections failed"
+                            );
+                        }
+                    }
                 }
             });
             Ok(())

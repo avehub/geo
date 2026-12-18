@@ -36,6 +36,38 @@ fn binding(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// 有值但**进程内缓存为空**的钥匙串替身：模拟冷启动。
+///
+/// `get` 能读到值（真实钥匙串里确实有），但 `cached` 必须返回 None；
+/// 后台拉取若调用 `get` 就会在这里露馅（测试用请求数断言）。
+#[derive(Debug, Default)]
+struct ColdCacheStore {
+    inner: geo_store::MemorySecretStore,
+}
+
+#[async_trait]
+impl SecretStore for ColdCacheStore {
+    fn cached(&self, _key: &str) -> Option<String> {
+        None
+    }
+
+    async fn set(&self, key: &str, value: &str) -> Result<(), geo_store::StoreError> {
+        self.inner.set(key, value).await
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<String>, geo_store::StoreError> {
+        self.inner.get(key).await
+    }
+
+    async fn exists(&self, key: &str) -> Result<bool, geo_store::StoreError> {
+        self.inner.exists(key).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), geo_store::StoreError> {
+        self.inner.delete(key).await
+    }
+}
+
 /// 可指定 HTTP 状态码的传输替身：token 4xx 这类负路径不能靠只回 200 的
 /// `ScriptedTransport` 表达。
 #[derive(Default)]
@@ -1154,6 +1186,52 @@ async fn daily_refresh_uses_refresh_token_and_updates_metrics() {
 // Bing Webmaster：API Key 取数（官方推荐路径，全程离线）；GSC OAuth 在上一节
 // ---------------------------------------------------------------------------
 
+/// 冷启动时 GSC token 还没在本进程解密过：每日拉取必须跳过，不得为了
+/// 「看看 token 在不在」去走钥匙串解密（macOS 会弹登录密码授权框）。
+#[tokio::test]
+async fn gsc_daily_refresh_skips_without_cached_token_and_never_decrypts() {
+    let transport = CodedTransport::new(Vec::new());
+    let (state, _server, _secrets) = test_state(transport.clone()).await;
+    let project_id = project(&state).await;
+    SearchService::from_state(&state)
+        .upsert_source(
+            project_id,
+            SearchSourceKind::Gsc,
+            binding(&[
+                ("siteUrl", "https://example.com/"),
+                ("client_id", "client-123.apps.googleusercontent.com"),
+            ]),
+            None,
+            now(),
+        )
+        .await
+        .expect("建 GSC 源");
+
+    let cold = Arc::new(ColdCacheStore::default());
+    cold.set(
+        "keyring://search/gsc",
+        &serde_json::json!({
+            "access_token": "ya29.expired",
+            "refresh_token": "1//refresh",
+            "expires_at": "2020-01-01T00:00:00Z",
+            "token_type": "Bearer"
+        })
+        .to_string(),
+    )
+    .await
+    .expect("写 token");
+
+    let count = geo_desktop_lib::services::search_oauth::refresh_all_gsc(
+        state.pool.clone(),
+        cold,
+        transport.clone(),
+    )
+    .await;
+    assert_eq!(count, 0);
+    assert_eq!(transport.requests().len(), 0, "后台拉取不得解密 token");
+}
+
+
 #[tokio::test]
 async fn bing_fetch_maps_query_stats_case_insensitively() {
     let transport = ScriptedTransport::new(vec![bing_stats_body()]);
@@ -1330,4 +1408,36 @@ async fn daily_bing_refresh_works_with_only_an_api_key() {
         .expect("Bing 源");
     assert_eq!(source.status, SiteChannelStatus::Ready);
     assert_eq!(source.credentials_state, SiteCredentialsState::Stored);
+}
+
+/// 同 GSC：Bing API Key 不在进程缓存时，每日拉取必须跳过。
+#[tokio::test]
+async fn bing_daily_refresh_skips_without_cached_key_and_never_decrypts() {
+    let transport = CodedTransport::new(Vec::new());
+    let (state, _server, _secrets) = test_state(transport.clone()).await;
+    let project_id = project(&state).await;
+    SearchService::from_state(&state)
+        .upsert_source(
+            project_id,
+            SearchSourceKind::BingWmt,
+            binding(&[("siteUrl", "https://example.com/")]),
+            None,
+            now(),
+        )
+        .await
+        .expect("建 Bing 源");
+
+    let cold = Arc::new(ColdCacheStore::default());
+    cold.set("keyring://llm/bing_wmt", "bing-key-123")
+        .await
+        .expect("写 API Key");
+
+    let count = geo_desktop_lib::services::search_oauth::refresh_all_bing(
+        state.pool.clone(),
+        cold,
+        transport.clone(),
+    )
+    .await;
+    assert_eq!(count, 0);
+    assert_eq!(transport.requests().len(), 0, "后台拉取不得解密 API Key");
 }

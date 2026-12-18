@@ -519,9 +519,17 @@ pub async fn load_bing_api_key(secrets: &dyn SecretStore) -> Option<String> {
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
+/// 后台每日拉取专用：只读进程内缓存，冷启动不碰钥匙串。
+fn cached_bing_api_key(secrets: &dyn SecretStore) -> Option<String> {
+    let value = secrets.cached(BING_API_KEY_REF)?;
+    let trimmed = value.trim().to_string();
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
 /// 读钥匙串里的 OAuth token；损坏/缺失都回 `None`。
-async fn load_token_at(secrets: &dyn SecretStore, token_ref: &str) -> Option<StoredGscToken> {
-    let raw = secrets.get(token_ref).await.ok().flatten()?;
+/// 后台每日拉取专用：只读进程内缓存，冷启动不碰钥匙串。
+fn cached_token_at(secrets: &dyn SecretStore, token_ref: &str) -> Option<StoredGscToken> {
+    let raw = secrets.cached(token_ref)?;
     serde_json::from_str(&raw).ok()
 }
 
@@ -541,9 +549,9 @@ async fn save_token_at(
     secrets.set(token_ref, &payload).await
 }
 
-/// 读钥匙串里的 GSC token。
-pub(crate) async fn load_stored_token(secrets: &dyn SecretStore) -> Option<StoredGscToken> {
-    load_token_at(secrets, GSC_TOKEN_REF).await
+/// 后台每日拉取专用：只读进程内缓存，冷启动不碰钥匙串。
+fn cached_stored_token(secrets: &dyn SecretStore) -> Option<StoredGscToken> {
+    cached_token_at(secrets, GSC_TOKEN_REF)
 }
 
 /// 写 GSC token 到钥匙串。
@@ -634,7 +642,7 @@ pub async fn refresh_all_gsc(
         else {
             continue;
         };
-        let Some(mut token) = load_stored_token(secrets.as_ref()).await else {
+        let Some(mut token) = cached_stored_token(secrets.as_ref()) else {
             continue;
         };
         let now = Utc::now();
@@ -652,10 +660,7 @@ pub async fn refresh_all_gsc(
                 continue;
             };
             let client_secret = secrets
-                .get(GOOGLE_OAUTH_SECRET_REF)
-                .await
-                .ok()
-                .flatten()
+                .cached(GOOGLE_OAUTH_SECRET_REF)
                 .filter(|value| !value.trim().is_empty());
             match refresh_gsc_token(
                 transport.as_ref(),
@@ -778,7 +783,7 @@ pub async fn refresh_all_bing(
             continue;
         };
         // Bing 只有 API Key 一条路：没有 Key 就跳过（源状态保持原样，不伪造失败）。
-        let Some(api_key) = load_bing_api_key(secrets.as_ref()).await else {
+        let Some(api_key) = cached_bing_api_key(secrets.as_ref()) else {
             continue;
         };
         if store_bing_metrics(

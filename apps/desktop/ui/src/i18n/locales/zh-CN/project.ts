@@ -44,7 +44,7 @@ const project = {
       },
       competitors: {
         title: '竞品 3–5 家',
-        description: '同框对比与 SOV 基础',
+        description: '同框对比与提及份额基础',
       },
     },
 

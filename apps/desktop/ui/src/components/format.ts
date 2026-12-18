@@ -33,15 +33,34 @@ export function percentText(ratio: number): string {
   return `${percentNumber(ratio)}%`;
 }
 
-/** 带符号的整数（`+13` / `-3` / `0`）：变化量一律带符号，免得"降了 3 个点"被读成"涨了"。 */
-export function signedNumber(value: number): string {
-  const rounded = Math.round(value);
-  return rounded > 0 ? `+${rounded}` : String(rounded);
+/**
+ * 浮点展示的统一口径：**最多两位小数**，去掉末尾 0，整数原样。
+ *
+ * # 为什么需要它
+ * 后端/真实数据会给出 `6.441666666666666`、`14.279498897575902` 这类原始浮点；
+ * 直接塞进 `Statistic` 或表格单元格就是一眼可见的假精度（2026-12-18 走查问题）。
+ * 这里只做展示舍入，不改任何指标计算（AGENTS 规则 9）。
+ *
+ * - `6.441666…` → `6.44`
+ * - `4.5` → `4.5`（不补成 `4.50`）
+ * - `44` → `44`
+ * - `NaN` / `Infinity` → `0`（与 `bytesText` / `countText` 同一兜底）
+ */
+export function decimalText(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  // `Number(...)` 同时处理 `-0`（`String(-0)` 是 "0"）与科学计数法外的极端值。
+  return String(Number(value.toFixed(2)));
 }
 
-/** 打分与条数：原样取整（`44` / `421`）。 */
+/** 带符号的数（`+13` / `-3` / `+1.23` / `0`）：变化量一律带符号，免得"降了 3 个点"被读成"涨了"。 */
+export function signedNumber(value: number): string {
+  const text = decimalText(value);
+  return Number(text) > 0 ? `+${text}` : text;
+}
+
+/** 打分与条数：最多两位小数（`44` / `6.44` / `4.5`），不再把分数直接取整。 */
 export function plainNumber(value: number): string {
-  return String(Math.round(value));
+  return decimalText(value);
 }
 
 /**

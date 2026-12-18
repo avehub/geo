@@ -8,7 +8,7 @@ import type { KeywordRowWithSearch } from '../api/library-compose';
 import type { ContentStatus, KeywordItem } from '../api/types';
 import { CONTENT_STATUS_VALUES } from '../api/types';
 import { enumLabel } from '../i18n/enum-label';
-import { countText } from './format';
+import { countText, plainNumber } from './format';
 
 export interface KeywordTableProps {
   rows: KeywordRowWithSearch[];
@@ -105,7 +105,7 @@ export default function KeywordTable({
         row.difficulty === null ? (
           <Typography.Text type="secondary">—</Typography.Text>
         ) : (
-          row.difficulty
+          plainNumber(row.difficulty)
         ),
     },
     {

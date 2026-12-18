@@ -75,7 +75,7 @@ async function waitOverview(roundId: string) {
 /**
  * antd `Statistic` 的值（按标题定位，避免与表格里的同数字打架）。
  *
- * ⚠ 用 `getAllByText` 而不是 `getByText`：`Brand Coverage` 这类标题在页面上同时是
+ * ⚠ 用 `getAllByText` 而不是 `getByText`：`品牌覆盖率` 这类标题在页面上同时是
  * 头号 KPI 的标题、趋势图的图例与告警的指标标签 ⇒ 只取「确实挂在 `.ant-statistic` 里」那一个。
  */
 function statisticOf(title: string): HTMLElement {
@@ -179,8 +179,8 @@ describe('DiagnosisPage · 体检首屏（第 2 轮 · 基线体检）', () => {
     await waitOverview(SEED_BASELINE_ROUND_ID);
 
     const overview = SEED_DIAGNOSIS_OVERVIEWS[SEED_BASELINE_ROUND_ID];
-    expect(statisticValue('Brand Coverage')).toBe('42%');
-    expect(statisticValue('Share of Voice')).toBe('32%');
+    expect(statisticValue('品牌覆盖率')).toBe('42%');
+    expect(statisticValue('提及份额')).toBe('32%');
     expect(statisticValue('事实准确率')).toBe('84%');
     expect(statisticValue('被引域名（去重）')).toBe(String(overview.distinct_cited_domains));
     expect(screen.getByText('满分 100')).toBeInTheDocument();
@@ -210,7 +210,7 @@ describe('DiagnosisPage · 体检首屏（第 2 轮 · 基线体检）', () => {
     expect(screen.getAllByText('取消已读')).toHaveLength(2);
   });
 
-  it('🔴 Share of Voice 的分母口径写在矩阵上（同框 9 道题，不是全部题目）', async () => {
+  it('🔴 提及份额的分母口径写在矩阵上（同框 9 道题，不是全部题目）', async () => {
     const user = userEvent.setup();
     renderPage();
     await waitLoaded();
@@ -220,7 +220,7 @@ describe('DiagnosisPage · 体检首屏（第 2 轮 · 基线体检）', () => {
     const matrix = SEED_COMPETITOR_MATRICES[SEED_BASELINE_ROUND_ID];
     expect(
       screen.getByText(
-        `Share of Voice 的分母是"同框提到多个品牌"的 ${matrix.head_to_head_prompt_count} 道题，不是全部题目。`,
+        `提及份额的分母是"同框提到多个品牌"的 ${matrix.head_to_head_prompt_count} 道题，不是全部题目。`,
       ),
     ).toBeInTheDocument();
     // 本品牌那一行要标出来，否则四行数字里看不出哪个是自己。
@@ -264,7 +264,7 @@ describe('DiagnosisPage · 体检首屏（第 2 轮 · 基线体检）', () => {
 
     // 🔴 翻告警不重算总分（demo 不做加权）。
     expect(statisticValue('GEO 体检总分')).toBe('44');
-    expect(statisticValue('Brand Coverage')).toBe('42%');
+    expect(statisticValue('品牌覆盖率')).toBe('42%');
   });
 
   it('取消已读同样就地生效', async () => {

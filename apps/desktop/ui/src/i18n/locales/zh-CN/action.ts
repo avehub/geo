@@ -88,7 +88,7 @@ const action = {
     empty: '还没有可归因的复测轮。',
     note: 'AI 回答存在随机性，区间按重复采样给出；这张卡片是环比对照，不是因果证明。',
     metrics: {
-      brand_coverage: 'Brand Coverage',
+      brand_coverage: '品牌覆盖率',
       top3_rate: 'Top3 率',
       fact_error_count: '事实错误条数',
       negative_rate: '负面提及占比',

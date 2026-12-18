@@ -19,7 +19,11 @@ import {
   dateText,
   dateTimeSecondsText,
   dateTimeText,
+  decimalText,
   metricDeltaText,
+  metricValueText,
+  plainNumber,
+  signedNumber,
 } from './format';
 import { i18n } from '../i18n';
 
@@ -196,5 +200,42 @@ describe('format · 单一口径（组件里不再各写一份）', () => {
     for (const [file, source] of Object.entries(INLINE)) {
       expect(source, file).not.toMatch(/from 'dayjs'/);
     }
+  });
+});
+
+/**
+ * 展示口径：**没有显式限制小数位的浮点值一律最多两位小数**（2026-12-18 产品走查）。
+ *
+ * 真实后端会给出 `6.441666666666666` / `14.279498897575902` 这种原始浮点；
+ * 直接塞进 antd `Statistic` 或表格单元格就是一眼可见的假精度。整数、一位小数原样保留，
+ * 只在超过两位时四舍五入——不把 `4.5` 显示成 `4.50`，也不把 `44` 显示成 `44.00`。
+ */
+describe('format · 两位小数展示口径', () => {
+  it('超过两位小数时四舍五入到两位，末尾 0 去掉', () => {
+    expect(decimalText(6.441666666666666)).toBe('6.44');
+    expect(decimalText(14.279498897575902)).toBe('14.28');
+    expect(decimalText(0.6666666666666666)).toBe('0.67');
+    expect(decimalText(-3.1415926)).toBe('-3.14');
+  });
+
+  it('整数与一位小数原样显示，不补零', () => {
+    expect(decimalText(44)).toBe('44');
+    expect(decimalText(4.5)).toBe('4.5');
+    expect(decimalText(0)).toBe('0');
+  });
+
+  it('非有限值收敛成 0，不吐 NaN / Infinity', () => {
+    expect(decimalText(Number.NaN)).toBe('0');
+    expect(decimalText(Number.POSITIVE_INFINITY)).toBe('0');
+    expect(decimalText(Number.NEGATIVE_INFINITY)).toBe('0');
+  });
+
+  it('plainNumber / signedNumber / metricValueText 共用同一口径', () => {
+    expect(plainNumber(6.4416)).toBe('6.44');
+    expect(signedNumber(1.234)).toBe('+1.23');
+    expect(signedNumber(-1.234)).toBe('-1.23');
+    expect(signedNumber(0)).toBe('0');
+    expect(metricValueText('score', 6.4416)).toBe('6.44');
+    expect(metricValueText('count', 6.4416)).toBe('6.44');
   });
 });

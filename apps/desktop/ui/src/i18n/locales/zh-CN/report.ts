@@ -76,11 +76,11 @@ const report = {
 
   /** 指标名（`ReportMetricBlock.metric` / 归因卡片的 metric，稳定记号）。 */
   metrics: {
-    brand_coverage: 'Brand Coverage',
+    brand_coverage: '品牌覆盖率',
     total_score: 'GEO 体检总分',
     sample_size: '样本量',
     success_rate: '采集成功率',
-    share_of_voice: 'Share of Voice',
+    share_of_voice: '提及份额',
     fact_accuracy: '事实准确率',
     fact_error_count: '事实错误条数',
     top3_rate: 'Top3 率',

@@ -25,9 +25,9 @@ const diagnosis = {
     margin: '±{{value}}',
     marginNote: '比率类指标按重复采样给出区间，不当单点读。',
     sample: '样本量',
-    coverage: 'Brand Coverage',
+    coverage: '品牌覆盖率',
     coverageHint: '有多少道题的回答提到了本品牌',
-    sov: 'Share of Voice',
+    sov: '提及份额',
     sovHint: '同框题目里的提及份额',
     factAccuracy: '事实准确率',
     factAccuracyHint: '涉及本品牌的回答里，事实说对的比例',
@@ -56,7 +56,7 @@ const diagnosis = {
 
   trend: {
     title: '环比趋势',
-    coverage: 'Brand Coverage',
+    coverage: '品牌覆盖率',
     totalScore: '体检总分',
     factAccuracy: '事实准确率',
     empty: '还没有可比的轮次。',
@@ -89,10 +89,10 @@ const diagnosis = {
       competitor_overtake: '竞品反超',
     },
     metrics: {
-      brand_coverage: 'Brand Coverage',
+      brand_coverage: '品牌覆盖率',
       fact_error_count: '事实错误条数',
       negative_rate: '负面提及占比',
-      share_of_voice: 'Share of Voice',
+      share_of_voice: '提及份额',
     },
   },
 
@@ -100,7 +100,7 @@ const diagnosis = {
     title: '竞品对标矩阵',
     sample: '样本量',
     headToHead: '同框题目',
-    headToHeadNote: 'Share of Voice 的分母是"同框提到多个品牌"的 {{total}} 道题，不是全部题目。',
+    headToHeadNote: '提及份额的分母是"同框提到多个品牌"的 {{total}} 道题，不是全部题目。',
     brand: '品牌',
     self: '本品牌',
     coverage: '覆盖率',

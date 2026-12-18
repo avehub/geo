@@ -107,7 +107,7 @@ export const SEED_DIAGNOSIS_OVERVIEWS: Record<string, DiagnosisOverview> = {
     round_label: '第 2 轮 · 基线体检', collected_at: '2026-09-16T02:18:00Z',
     total_score: 44, score_margin: 5, sample_size: 62, sample_size_grade: 'sufficient',
     dimensions: [
-      { dimension: 'visibility', score: 42, weight: 0.35, sample_size: 62, detail: '62 道题里 26 道提到澜舟（Brand Coverage 42%±6%）' },
+      { dimension: 'visibility', score: 42, weight: 0.35, sample_size: 62, detail: '62 道题里 26 道提到澜舟（品牌覆盖率 42%±6%）' },
       { dimension: 'recommendation', score: 23, weight: 0.25, sample_size: 62, detail: 'Top1 4 题、Top3 9 题、仅提及 13 题' },
       { dimension: 'sentiment', score: 37, weight: 0.15, sample_size: 26, detail: '正面 12 / 中性 9 / 负面 5（按被提及的 26 道题计）' },
       { dimension: 'fact_accuracy', score: 84, weight: 0.15, sample_size: 168, detail: '涉及本品牌的 168 条回答里有 27 条存在事实问题' },
@@ -121,7 +121,7 @@ export const SEED_DIAGNOSIS_OVERVIEWS: Record<string, DiagnosisOverview> = {
     round_label: '第 3 轮 · 行动后复测', collected_at: '2026-09-23T02:12:00Z',
     total_score: 55, score_margin: 4, sample_size: 62, sample_size_grade: 'sufficient',
     dimensions: [
-      { dimension: 'visibility', score: 55, weight: 0.35, sample_size: 62, detail: '62 道题里 34 道提到澜舟（Brand Coverage 55%±5%）' },
+      { dimension: 'visibility', score: 55, weight: 0.35, sample_size: 62, detail: '62 道题里 34 道提到澜舟（品牌覆盖率 55%±5%）' },
       { dimension: 'recommendation', score: 34, weight: 0.25, sample_size: 62, detail: 'Top1 8 题、Top3 13 题、仅提及 13 题' },
       { dimension: 'sentiment', score: 50, weight: 0.15, sample_size: 34, detail: '正面 19 / 中性 11 / 负面 4（按被提及的 34 道题计）' },
       { dimension: 'fact_accuracy', score: 91, weight: 0.15, sample_size: 171, detail: '涉及本品牌的 171 条回答里有 15 条存在事实问题' },

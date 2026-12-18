@@ -31,7 +31,7 @@ import IntentFunnelTable from '../components/IntentFunnelTable';
 import SampleSizeAlert from '../components/SampleSizeAlert';
 import PageHeader from '../components/ui/PageHeader';
 import TrendChart from '../components/TrendChart';
-import { dateTimeText, percentText } from '../components/format';
+import { dateTimeText, decimalText, percentText } from '../components/format';
 import { enumLabel } from '../i18n/enum-label';
 
 /**
@@ -159,13 +159,17 @@ export default function DiagnosisPage() {
                     <Space size={4}>
                       <span>{t('diagnosis.score.total')}</span>
                       <Tooltip title={t('diagnosis.score.marginNote')}>
-                        <Tag>{t('diagnosis.score.margin', { value: overview.score_margin })}</Tag>
+                        <Tag>
+                          {t('diagnosis.score.margin', {
+                            value: decimalText(overview.score_margin),
+                          })}
+                        </Tag>
                       </Tooltip>
                     </Space>
                   }
                   // 样本不足时置灰：产品口径是「不显示精确分数、只给方向性参考」，
                   // 数字照旧来自种子（demo 不做加权），但视觉上不当结论读。
-                  value={overview.total_score}
+                  value={decimalText(overview.total_score)}
                   valueStyle={insufficient ? { color: '#bfbfbf' } : undefined}
                 />
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -253,7 +257,11 @@ export default function DiagnosisPage() {
                   dataIndex: 'dimension',
                   render: (value: string) => enumLabel(t, 'diagnosis.dimensions.names', value),
                 },
-                { title: t('diagnosis.dimensions.score'), dataIndex: 'score' },
+                {
+                  title: t('diagnosis.dimensions.score'),
+                  dataIndex: 'score',
+                  render: (value: number) => decimalText(value),
+                },
                 {
                   title: t('diagnosis.dimensions.weight'),
                   dataIndex: 'weight',

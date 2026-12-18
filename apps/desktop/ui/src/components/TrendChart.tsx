@@ -2,6 +2,7 @@ import { Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import type { TrendPoint } from '../api/types';
+import { decimalText } from './format';
 
 /**
  * 环比趋势折线图（M5 视图 2）。
@@ -106,7 +107,7 @@ export default function TrendChart({ points }: { points: TrendPoint[] }) {
               <title>{`${t('diagnosis.trend.coverage')}: ${Math.round(coverage[index])}%`}</title>
             </circle>
             <circle cx={xOf(index, points.length)} cy={yOf(scores[index])} r={4} fill={SCORE_COLOR}>
-              <title>{`${t('diagnosis.trend.totalScore')}: ${Math.round(scores[index])}`}</title>
+              <title>{`${t('diagnosis.trend.totalScore')}: ${decimalText(scores[index])}`}</title>
             </circle>
             {/* 轮次名是数据（中文），en 界面下照旧显示中文——与表格里的数据列同口径。 */}
             <text

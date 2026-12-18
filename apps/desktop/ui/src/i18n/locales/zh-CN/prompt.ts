@@ -132,9 +132,9 @@ const prompt = {
   /** 建项向导第 5 步。`MIN_COMPETITORS` / `MAX_COMPETITORS` 由组件传入插值。 */
   competitors: {
     intro:
-      '填写 {{min}}–{{max}} 家直接竞品。题库会自动生成「本品牌 vs 竞品」同框 prompt，用于后续计算 Share of Voice。',
+      '填写 {{min}}–{{max}} 家直接竞品。题库会自动生成「本品牌 vs 竞品」同框 prompt，用于后续计算提及份额。',
     tooFew: '至少填写 {{min}} 家竞品（当前 {{current}} 家）',
-    tooFewDetail: '竞品不足会导致「品牌对比」类 prompt 无法覆盖，SOV 指标不可用。',
+    tooFewDetail: '竞品不足会导致「品牌对比」类 prompt 无法覆盖，提及份额指标不可用。',
     tooMany: '竞品不能超过 {{max}} 家',
     nameTooLong: '竞品名称不能超过 {{max}} 字',
     namePlaceholder: '竞品名称',

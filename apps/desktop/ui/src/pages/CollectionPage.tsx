@@ -84,6 +84,10 @@ export default function CollectionPage() {
   });
 
   const rounds = boardQuery.data?.rounds ?? [];
+  // 上次退出时未跑完的轮次：启动不再自动解密续跑，页面要给出非阻塞的「待继续」说明。
+  const pendingRounds = rounds.filter(
+    (round) => round.status === 'queued' || round.status === 'running',
+  );
   // 默认选中最后一轮（`roundsOf` 按 round_index 升序 ⇒ 最后一条就是最新那轮）。
   const selectedRoundId = roundId ?? rounds[rounds.length - 1]?.id ?? null;
 
@@ -432,6 +436,21 @@ export default function CollectionPage() {
           </Card>
         </Col>
       </Row>
+
+      {pendingRounds.length > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('collection.board.pendingResume', { count: pendingRounds.length })}
+          description={t('collection.board.pendingResumeHint')}
+          action={
+            <Button size="small" onClick={() => openAccess()}>
+              {t('collection.access.fix')}
+            </Button>
+          }
+        />
+      )}
 
       {keychainFailed.length > 0 && (
         <Alert

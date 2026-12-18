@@ -187,6 +187,18 @@ describe('CollectionPage · 看板与轮次', () => {
     );
   });
 
+  it('有未完成轮次时给出非阻塞的待继续提示，而不是自动弹窗', async () => {
+    renderPage();
+    await waitLoaded();
+
+    expect(screen.getByText('有 1 轮采集尚未完成')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '为避免启动时读取系统钥匙串，应用会在本机密钥可用后自动继续；也可以现在去接入。',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('浏览器通道记账说明在；页面不重复演示提示', async () => {
     renderPage();
     await waitLoaded();

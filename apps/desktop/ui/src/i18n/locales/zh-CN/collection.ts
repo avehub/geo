@@ -25,6 +25,9 @@ const collection = {
     start: '排一轮采集',
     open: '查看队列与证据',
     empty: '还没有采集轮次，先排一轮。',
+    pendingResume: '有 {{count}} 轮采集尚未完成',
+    pendingResumeHint:
+      '为避免启动时读取系统钥匙串，应用会在本机密钥可用后自动继续；也可以现在去接入。',
   },
 
   round: {

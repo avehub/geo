@@ -21,6 +21,9 @@ const collection: ResourceBundle['collection'] = {
     start: 'Queue a round',
     open: 'View queue and evidence',
     empty: 'No collection rounds yet. Queue one to get started.',
+    pendingResume: '{{count}} collection rounds are unfinished',
+    pendingResumeHint:
+      'To avoid reading the system keychain at startup, the app continues once a key is available in this session. You can also open Engine access now.',
   },
 
   round: {

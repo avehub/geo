@@ -1,11 +1,14 @@
-import { App, Button, Space, Table, Tag, Typography } from 'antd';
+import { App, Button, Dropdown, Space, Table, Tag, Typography } from 'antd';
+import { MoreOutlined } from '@ant-design/icons';
+import type { MenuProps } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
 import * as action from '../api/action';
 import { describeIpcError } from '../api/errors';
 import type { ActionItem, ActionLevel, ActionStatus, FactCheckIssue } from '../api/types';
-import DisabledHint from './DisabledHint';
+import type { TranslationKey } from '../i18n/resources';
+import ActionEvidenceLinks from './ActionEvidenceLinks';
 import { dateTimeText, promptsText } from './format';
 import { enumLabel } from '../i18n/enum-label';
 
@@ -18,6 +21,20 @@ const STATUS_COLORS: Record<ActionStatus, string> = {
   done: 'success',
 };
 
+/** 三档状态各自的动作文案：行内「下一步」与更多菜单共用同一份映射。 */
+const STATUS_ACTION_KEYS: Record<ActionStatus, TranslationKey> = {
+  todo: 'action.list.markTodo',
+  in_progress: 'action.list.markInProgress',
+  done: 'action.list.markDone',
+};
+
+/** 状态机的「下一步」：待办 → 进行中 → 已完成。已完成没有下一步。 */
+const NEXT_STATUS: Record<ActionStatus, ActionStatus | null> = {
+  todo: 'in_progress',
+  in_progress: 'done',
+  done: null,
+};
+
 /**
  * M6 Top 处方表（`pages/ActionPage.tsx` 的主区块）。
  *
@@ -27,17 +44,25 @@ const STATUS_COLORS: Record<ActionStatus, string> = {
  *
  * # 关联证据要能点到原始回答
  * `ActionItem.evidence_issue_ids` 是核查问题的 id（对用户没有意义），所以页面把这些问题
- * 按 id 建了索引传进来，这里渲染成「字段名 + 打开证据抽屉」。查不到就退回显示 id，
- * **不编**一个说明——处方与证据对不上是产品负责人最该看见的破绽，藏起来反而糟。
+ * 按 id 建了索引传进来。真实后端一条事实纠错处方 = 同一字段的 N 条证据 ⇒ 逐条渲染会变成
+ * 一长串同名链接（2026-12-18 用户报障），现在交给 `ActionEvidenceLinks` 按字段合并成
+ * 「字段 × 条数」入口，点开再逐条下钻。查不到的 id 仍以原始 Tag 露出，**不编**说明。
  *
  * 长文本（依据 / 负责人 / 可交付物）放在展开行里，主表只留能横向对比的列。
  *
- * # 🔴 「站点补丁」那一列入口（M6.5 · spec DR-50）
- * 落点是**客户自己官网**的处方，光翻状态与生成文稿接不到"官网上真的改了"⇒ 行上多一个入口，
- * 跳到站点接入页并带上 `?from=<action_id>`，那边据此自动打开生成弹窗、预选这条处方。
- * `source_layout` 类（补百科词条、行业媒体稿、B2B 平台报价）**置灰并说明理由**（DR-46）：
+ * # 操作列：参考飞书的「下一步 + 生成 + 更多」
+ * 2026-12-18 前这一列并排 5 个链接（三种状态流转 + 生成 + 站点补丁），把表撑出横向滚动，
+ * 「生成可交付物」被裁在窗口外。现在行内只留**当前状态的下一步**与「生成可交付物」，
+ * 其余状态流转和站点补丁收进「更多」菜单——扫描时一列只有两个主操作，低频动作不消失。
+ *
+ * # 🔴 「站点补丁」入口（M6.5 · spec DR-50）
+ * 落点是**客户自己官网**的处方，光翻状态与生成文稿接不到"官网上真的改了"⇒ 行上保留入口
+ * （现在在「更多」菜单里），跳到站点接入页并带上 `?from=<action_id>`，那边据此自动打开
+ * 生成弹窗、预选这条处方。
+ * `source_layout` 类（补百科词条、行业媒体稿、B2B 平台报价）**置灰并就地说明理由**（DR-46）：
  * 它们的落点在站外平台，四条站点通道一条都够不着。置灰而不是隐藏，是因为
- * "为什么这条没有入口"必须能被回答（产品定义 §3.12 把它们明确划在 MVP 之外）。
+ * "为什么这条没有入口"必须能被回答（产品定义 §3.12 把它们明确划在 MVP 之外）；
+ * 理由写进菜单项本身而不是 Tooltip——键盘与读屏用户拿不到 hover。
  */
 export default function ActionTable({
   actions,
@@ -68,19 +93,54 @@ export default function ActionTable({
 
   const quickWins = actions.filter((item) => item.quick_win).length;
 
-  function statusButton(item: ActionItem, status: ActionStatus, label: string) {
-    if (item.status === status) return null;
+  function markStatus(item: ActionItem, status: ActionStatus) {
+    statusMutation.mutate({ id: item.id, status });
+  }
+
+  /** 行内「下一步」按钮：当前状态没有下一步（已完成）时整颗不渲染。 */
+  function nextStatusButton(item: ActionItem) {
+    const next = NEXT_STATUS[item.status];
+    if (next === null) return null;
     return (
       <Button
         size="small"
         type="link"
         loading={statusMutation.isPending && statusMutation.variables?.id === item.id}
-        onClick={() => statusMutation.mutate({ id: item.id, status })}
+        onClick={() => markStatus(item, next)}
       >
-        {label}
+        {t(STATUS_ACTION_KEYS[next])}
       </Button>
     );
   }
+
+  /** 「更多」菜单：其余状态流转 + 站点补丁（source_layout 置灰并说明）。 */
+  const moreMenu: (item: ActionItem) => MenuProps['items'] = (item) => {
+    const items: NonNullable<MenuProps['items']> = (['done', 'in_progress', 'todo'] as const)
+      .filter((status) => status !== item.status && status !== NEXT_STATUS[item.status])
+      .map((status) => ({
+        key: status,
+        label: t(STATUS_ACTION_KEYS[status]),
+        onClick: () => markStatus(item, status),
+      }));
+    items.push({ type: 'divider' });
+    items.push({
+      key: 'site-patch',
+      disabled: item.category === 'source_layout',
+      label:
+        item.category === 'source_layout' ? (
+          <div style={{ maxWidth: 300, whiteSpace: 'normal' }}>
+            <div>{t('action.list.sitePatch')}</div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('site.generate.sourceLayout')}
+            </Typography.Text>
+          </div>
+        ) : (
+          t('action.list.sitePatch')
+        ),
+      onClick: () => onSitePatch(item),
+    });
+    return items;
+  };
 
   return (
     <>
@@ -91,7 +151,7 @@ export default function ActionTable({
         size="small"
         rowKey="id"
         tableLayout="fixed"
-        scroll={{ x: 1200 }}
+        scroll={{ x: 956 }}
         pagination={false}
         dataSource={actions}
         locale={{ emptyText: t('action.list.empty') }}
@@ -128,26 +188,17 @@ export default function ActionTable({
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   {`${t('action.list.evidence')}:`}
                 </Typography.Text>
-                {item.evidence_issue_ids.length === 0 && (
+                {item.evidence_issue_ids.length === 0 ? (
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     {t('action.list.noEvidence')}
                   </Typography.Text>
+                ) : (
+                  <ActionEvidenceLinks
+                    issueIds={item.evidence_issue_ids}
+                    issueIndex={issueIndex}
+                    onOpenEvidence={onOpenEvidence}
+                  />
                 )}
-                {item.evidence_issue_ids.map((issueId) => {
-                  const issue = issueIndex.get(issueId);
-                  return issue === undefined ? (
-                    <Tag key={issueId}>{issueId}</Tag>
-                  ) : (
-                    <Button
-                      key={issueId}
-                      size="small"
-                      type="link"
-                      onClick={() => onOpenEvidence(issue.record_id)}
-                    >
-                      {enumLabel(t, 'entity.fields', issue.field_path)}
-                    </Button>
-                  );
-                })}
               </Space>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {`${t('action.list.updatedAt')}: ${dateTimeText(item.updated_at)}`}
@@ -159,11 +210,11 @@ export default function ActionTable({
           ),
         }}
         columns={[
-          { title: t('action.list.rank'), dataIndex: 'rank', width: 64 },
+          { title: t('action.list.rank'), dataIndex: 'rank', width: 48 },
           {
             title: t('action.list.actionTitle'),
             dataIndex: 'title',
-            width: 300,
+            width: 220,
             render: (value: string, item) => (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                 <Typography.Text ellipsis style={{ flex: 1, minWidth: 0 }}>
@@ -180,13 +231,13 @@ export default function ActionTable({
           {
             title: t('action.list.category'),
             dataIndex: 'category',
-            width: 110,
+            width: 84,
             render: (value: string) => enumLabel(t, 'action.categories', value),
           },
           {
             title: t('action.list.impact'),
             dataIndex: 'impact',
-            width: 90,
+            width: 76,
             render: (value: ActionLevel) => (
               <Tag color={LEVEL_COLORS[value]}>{enumLabel(t, 'action.levels', value)}</Tag>
             ),
@@ -194,7 +245,7 @@ export default function ActionTable({
           {
             title: t('action.list.difficulty'),
             dataIndex: 'difficulty',
-            width: 90,
+            width: 76,
             render: (value: ActionLevel) => (
               <Tag color={LEVEL_COLORS[value]}>{enumLabel(t, 'action.levels', value)}</Tag>
             ),
@@ -202,13 +253,13 @@ export default function ActionTable({
           {
             title: t('action.list.affectedPrompts'),
             dataIndex: 'affected_prompt_count',
-            width: 120,
+            width: 84,
             render: (value: number) => promptsText(t, value),
           },
           {
             title: t('action.list.status'),
             dataIndex: 'status',
-            width: 100,
+            width: 76,
             render: (value: ActionStatus) => (
               <Tag color={STATUS_COLORS[value]}>{enumLabel(t, 'action.statuses', value)}</Tag>
             ),
@@ -216,32 +267,24 @@ export default function ActionTable({
           {
             title: t('common.actions'),
             key: 'actions',
-            width: 360,
+            // 飞书式：操作列钉在右侧，窄窗口下横向滚动其余列时动作始终可见
+            // （2026-12-18 报障里「生成可交付物」被裁在窗口外的根因之一）。
+            fixed: 'right',
+            width: 240,
             render: (_, item) => (
               <Space size={4} wrap>
-                {statusButton(item, 'done', t('action.list.markDone'))}
-                {statusButton(item, 'in_progress', t('action.list.markInProgress'))}
-                {statusButton(item, 'todo', t('action.list.markTodo'))}
+                {nextStatusButton(item)}
                 <Button size="small" type="link" onClick={() => onGenerate(item)}>
                   {t('action.list.generate')}
                 </Button>
-                {/* 🔴 置灰理由复用 `site.generate.sourceLayout`：同一句话不在两个 namespace
-                    各存一份（那正是 `entity.contentStatuses` 那个缺陷类的形状），
-                    而这句话合规敏感——两处措辞一旦漂移，行上的理由与弹窗里的理由就会互相矛盾。 */}
-                <DisabledHint
-                  hint={
-                    item.category === 'source_layout' ? t('site.generate.sourceLayout') : null
-                  }
-                >
+                <Dropdown trigger={['click']} menu={{ items: moreMenu(item) }}>
                   <Button
                     size="small"
-                    type="link"
-                    disabled={item.category === 'source_layout'}
-                    onClick={() => onSitePatch(item)}
-                  >
-                    {t('action.list.sitePatch')}
-                  </Button>
-                </DisabledHint>
+                    type="text"
+                    icon={<MoreOutlined />}
+                    aria-label={t('common.more')}
+                  />
+                </Dropdown>
               </Space>
             ),
           },

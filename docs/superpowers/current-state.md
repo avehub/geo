@@ -90,6 +90,22 @@
 >   带 `...spread` / 传变量的调用点只判「键名合法」、跳过「必填齐全」。
 >   配套 helper：`src/test/repo-file.ts` 新增 `listRepoDir`（与 `readRepoFile` 同一套向上找仓库根的逻辑）。
 
+> **2026-12-18 行动中心：关联证据按字段合并 + 操作列收敛（无命令变更）**：
+> 用户报障截图里，展开一条「修正「brand facts」口径」处方时，「关联证据」并排 8 个同名 `brand` 链接，
+> 操作列 5 个链接还把「生成可交付物」裁到窗口外。根因：真后端 `build_actions` 按 `field_path` 聚合
+> 核查问题 ⇒ 一条事实纠错处方的证据**天生同字段**，逐条渲染就是 N 个同名入口。现在：
+> - 证据按 `field_path` 分组合并成「字段 × 条数」入口（`components/ActionEvidenceLinks.tsx`），
+>   点开弹层逐条列出题目 / 引擎 / 问题类型，每条仍下钻 `collection_record_get`；单条证据直接下钻，
+>   不套弹层；重复 id 只算一次，索引里查不到的 id 仍以原始 Tag 露出（不吞破绽）。
+> - 操作列改飞书式「下一步状态 + 生成可交付物 + 更多」：行内只留当前状态的下一步
+>   （待办→标记进行中、进行中→标记完成、已完成无），其余状态流转与「站点补丁」进「更多」菜单；
+>   `source_layout` 的站点补丁在菜单里置灰，并把理由写在菜单项内（不靠 hover，键盘与读屏也拿得到）。
+> - 命令面仍 122 条；demo 与桌面端同一组件，无 demo-only 差异。`collection_record_get` 的
+>   `record_id` 键名修复见上一条（`1d9fc2d`），本轮补跑 `ipc_collection_record_get` 与
+>   `api/ipc-arg-parity.test.ts` 确认。
+> 守卫：`components/ActionTable.test.tsx`（分组 / 去重 / 菜单流转 / 置灰理由）、
+> `pages/ActionPage.test.tsx`（「标记完成」改走更多菜单）。
+
 > **2026-11-20 关键词生成修复（无命令变更）**：`keyword_generate` 的 Prompt 与系统消息补齐
 > 5 类关键词的中文标签 + 7 类意图词表；模型把 `kind` 回填成「长尾词」这类中文标签时按标签落库，
 > 不再让**整批**响应以 `llm/deserialize` 失败；`intent` 认不出时按 `kind` 给确定性默认，

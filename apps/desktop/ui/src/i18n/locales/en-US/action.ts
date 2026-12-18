@@ -22,6 +22,11 @@ const action: ResourceBundle['action'] = {
     affectedPrompts: 'Affected prompts',
     affectedEngines: 'Engines involved',
     evidence: 'Linked evidence',
+    // One entry per field: a live fact-correction prescription carries N issues of the same
+    // field, so listing them one by one produced N identical links. The popover holds the list.
+    // `total` rather than `count`: i18next would look for `_one` / `_other` plural keys.
+    evidenceGroup: '{{field}} × {{total}}',
+    evidenceGroupTitle: '{{field}} · {{total}} evidence items',
     status: 'Status',
     updatedAt: 'Last updated',
     completedAt: 'Completed at',

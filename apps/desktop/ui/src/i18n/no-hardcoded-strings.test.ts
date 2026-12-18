@@ -588,7 +588,7 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     expect(paths).toContain('../main.tsx');
   });
 
-  it('components/ 下扫到了 113 个文件（102 个 .tsx + 11 个非组件模块：entity-fields / wizard-steps / format / library-generate-defaults / kb-view / kb-import / kb-fields / site-patch-filters / article-slots / article-studio-view / use-engine-access）', () => {
+  it('components/ 下扫到了 115 个文件（104 个 .tsx + 11 个非组件模块：entity-fields / wizard-steps / format / library-generate-defaults / kb-view / kb-import / kb-fields / site-patch-filters / article-slots / article-studio-view / use-engine-access）', () => {
     const paths = Object.keys(COMPONENT_SOURCES);
     // Plan B Task 6 新增 `components/SideNav.tsx`（导航从 AppLayout 搬出来）⇒ 34 个 .tsx；
     // M1.5 素材层再加 8 个（关键词/FAQ 各一套表格 + 录入 + 生成弹窗，外加两个共用弹窗）⇒ 42 个。
@@ -626,8 +626,9 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     // 2026-12-02 站长数据删自动采集卡 `AutoCollectStatusCard.tsx` ⇒ 再 −1 个 .tsx。
     // 2026-12-12 项目资料编辑弹窗 `ProjectEditModal.tsx` ⇒ .tsx +1。
     // 2026-12-12 采集页任务队列拆出 `CollectionTaskTable.tsx`（分页 / 多选 / 批量删除入口）⇒ .tsx +1。
-    expect(paths).toHaveLength(114);
-    expect(paths.filter((path) => path.endsWith('.tsx'))).toHaveLength(103);
+    // 2026-12-18 行动中心展开行「关联证据」按字段分组 ⇒ `ActionEvidenceLinks.tsx` +1 个 .tsx。
+    expect(paths).toHaveLength(115);
+    expect(paths.filter((path) => path.endsWith('.tsx'))).toHaveLength(104);
     expect(paths).toContain('../components/SideNav.tsx');
     expect(paths).toContain('../components/LibraryReferenceModal.tsx');
     expect(paths).toContain('../components/KbModulePanels.tsx');
@@ -687,9 +688,9 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     ]);
   });
 
-  it('B-1 · 抽取面 = components(114) + pages(29) + App.tsx + main.tsx，且不含 api/', () => {
+  it('B-1 · 抽取面 = components(115) + pages(29) + App.tsx + main.tsx，且不含 api/', () => {
     const paths = Object.keys(EXTRACTION_SOURCES);
-    expect(paths).toHaveLength(145);
+    expect(paths).toHaveLength(146);
     expect(paths.filter((path) => path.startsWith('../api/'))).toEqual([]);
     expect(paths.filter((path) => EXTRACTION_ROOTS.some((root) => !path.startsWith(root))).length)
       .toBeGreaterThan(0);

@@ -27,6 +27,11 @@ const action = {
     affectedPrompts: '影响题目',
     affectedEngines: '涉及引擎',
     evidence: '关联证据',
+    // 同一字段的多条证据合并成一个入口（真实后端一条事实纠错处方 = 同一字段的 N 条证据）；
+    // 点开弹层才逐条列出题目 / 引擎 / 问题类型。`total` 不叫 `count`：i18next 见到 count
+    // 会去找 `_one` / `_other` 复数键，本词典没有那两条。
+    evidenceGroup: '{{field}} × {{total}}',
+    evidenceGroupTitle: '{{field}} · {{total}} 条证据',
     status: '状态',
     updatedAt: '最后更新',
     completedAt: '完成时间',

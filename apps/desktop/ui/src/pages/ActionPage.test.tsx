@@ -167,16 +167,24 @@ describe('ActionPage · 处方清单', () => {
     expect(TODO_ACTION.status).toBe('todo');
     expect(rowOf(TODO_ACTION.title).textContent).toContain('待办');
 
-    await user.click(within(rowOf(TODO_ACTION.title)).getByRole('button', { name: '标记完成' }));
+    // 行内只留当前状态的「下一步」（待办 ⇒ 标记进行中）；标记完成在「更多」菜单里。
+    const row = rowOf(TODO_ACTION.title);
+    expect(within(row).queryByRole('button', { name: '标记完成' })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: '更多' }));
+    await user.click(await screen.findByRole('menuitem', { name: '标记完成' }));
 
     expect(await screen.findByText('已更新处方状态')).toBeInTheDocument();
     await waitFor(() => {
-      const row = rowOf(TODO_ACTION.title);
-      expect(row.textContent).toContain('已完成');
-      // 翻成 done 之后，这一行的按钮换成「打回待办 / 标记进行中」。
-      expect(within(row).queryByRole('button', { name: '标记完成' })).not.toBeInTheDocument();
-      expect(within(row).getByRole('button', { name: '打回待办' })).toBeInTheDocument();
+      const after = rowOf(TODO_ACTION.title);
+      expect(after.textContent).toContain('已完成');
+      // 已完成没有「下一步」：行内不再有状态按钮，两个回退动作都收进「更多」。
+      expect(within(after).queryByRole('button', { name: '标记完成' })).not.toBeInTheDocument();
+      expect(within(after).queryByRole('button', { name: '打回待办' })).not.toBeInTheDocument();
+      expect(within(after).getByRole('button', { name: '生成可交付物' })).toBeInTheDocument();
     });
+    await user.click(within(rowOf(TODO_ACTION.title)).getByRole('button', { name: '更多' }));
+    expect(await screen.findByRole('menuitem', { name: '打回待办' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '标记进行中' })).toBeInTheDocument();
     // 🔴 翻状态不重算归因（归因要靠复测轮的数据，而 demo 的复测轮是种子）。
     expect(cardOf('闭环归因').textContent).toBe(attributionBefore);
   });

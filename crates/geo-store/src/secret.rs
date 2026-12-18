@@ -34,6 +34,16 @@ pub trait SecretStore: Send + Sync {
     ///
     /// 只想知道「配没配」请用 [`SecretStore::exists`]：它只读元数据、不解密、不弹框。
     async fn get(&self, key: &str) -> Result<Option<String>, StoreError>;
+    /// 只读**进程内缓存**，不做任何钥匙串 IO、不解密、不弹系统授权框。
+    ///
+    /// 后台任务（文章排期、站长数据每日拉取、采集中断续跑）必须用这个方法：
+    /// 冷启动缓存为空时返回 `None`，调用方按「稍后再试」处理，而不是去解密。
+    /// 用户主动动作才允许走 [`SecretStore::get`]。
+    fn cached(&self, key: &str) -> Option<String> {
+        let _ = key;
+        None
+    }
+
     /// 只判断「有没有」，**不解密**。
     ///
     /// 设置页的 `secret_status` 只需要这个答案；`get` 会走系统钥匙串的解密路径，
@@ -109,6 +119,10 @@ impl SecretStore for MemorySecretStore {
     async fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
         self.lock()?.insert(key.to_string(), value.to_string());
         Ok(())
+    }
+
+    fn cached(&self, key: &str) -> Option<String> {
+        self.inner.lock().ok()?.get(key).cloned()
     }
 
     async fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
@@ -408,6 +422,10 @@ fn entry_exists(service: &str, key: &str) -> Result<bool, StoreError> {
 
 #[async_trait::async_trait]
 impl SecretStore for KeyringSecretStore {
+    fn cached(&self, key: &str) -> Option<String> {
+        self.cache.get(key)
+    }
+
     async fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
         self.ensure_build_unchanged()?;
         let service = self.service.clone();
@@ -571,6 +589,29 @@ mod tests {
             store.get("llm/moonshot").await.unwrap().as_deref(),
             Some("sk-m")
         );
+    }
+
+    /// 后台任务只允许读「进程内已经解密过」的值：`cached()` 命中即返回，
+    /// 未命中也不得走钥匙串。内存实现没有解密成本，但同样要如实反映缓存语义。
+    #[tokio::test]
+    async fn memory_store_cached_tracks_cache_without_io() {
+        let store = MemorySecretStore::default();
+        assert_eq!(store.cached("llm/deepseek"), None);
+
+        store.set("llm/deepseek", "sk-abc").await.unwrap();
+        assert_eq!(store.cached("llm/deepseek").as_deref(), Some("sk-abc"));
+
+        store.delete("llm/deepseek").await.unwrap();
+        assert_eq!(store.cached("llm/deepseek"), None);
+    }
+
+    #[test]
+    fn keyring_store_cached_reads_only_the_in_process_cache() {
+        let store = KeyringSecretStore::new("com.gaodekuai.geo.test.cache.readonly");
+        assert_eq!(store.cached("llm/deepseek"), None);
+
+        store.cache.insert("llm/deepseek", "sk-cached");
+        assert_eq!(store.cached("llm/deepseek").as_deref(), Some("sk-cached"));
     }
 
     #[test]

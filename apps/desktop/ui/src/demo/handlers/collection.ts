@@ -372,10 +372,15 @@ export const collectionRecordList: DemoHandler = (args) => {
     .map(toRecordRow);
 };
 
-/** `collection_record_get`：单条证据的完整快照（回答全文 + 引用 + 截图占位）。 */
+/**
+ * `collection_record_get`：单条证据的完整快照（回答全文 + 引用 + 截图占位）。
+ *
+ * 入参键名读 `record_id`（与 Rust 形参同名）；读成 `args.id` 会让 demo 与桌面端各走一套键名，
+ * 而这类漂移只有桌面端会报错（2026-12-18 的「看证据」现场故障）。
+ */
 export const collectionRecordGet: DemoHandler = (args) => {
   const db = getDemoDb();
-  const id = asString(args.id);
+  const id = asString(args.record_id);
   const record = db.collectionRecords.find((entry) => entry.id === id);
   if (!record) unknownId('record_id', id);
   return structuredClone(record);

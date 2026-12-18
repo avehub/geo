@@ -19,7 +19,7 @@
  * ⚠ 抛错文案一律 ASCII：本文件在 `i18n/no-hardcoded-strings.test.ts` 的残留扫描面里
  * （`src/test/**` 也算生产源码），注释之外的中文会撞例外表的精确计数。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 /** 从 `process.cwd()` 往上最多找 8 层仓库根，读到 `segments` 拼出的那个文件。 */
@@ -34,4 +34,18 @@ export function readRepoFile(...segments: string[]): string {
     dir = parent;
   }
   throw new Error(`repo file not found: ${relative} (walked up 8 levels from ${process.cwd()})`);
+}
+
+/** 从 `process.cwd()` 往上最多找 8 层仓库根，返回 `segments` 指到的那个目录下的条目名。 */
+export function listRepoDir(...segments: string[]): string[] {
+  const relative = join(...segments);
+  let dir = resolve(process.cwd());
+  for (let depth = 0; depth < 8; depth += 1) {
+    const candidate = join(dir, relative);
+    if (existsSync(candidate)) return readdirSync(candidate);
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  throw new Error(`repo dir not found: ${relative} (walked up 8 levels from ${process.cwd()})`);
 }

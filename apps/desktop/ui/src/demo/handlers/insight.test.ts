@@ -278,7 +278,7 @@ describe('demo/handlers/insight · insight_correct（人工纠正只许改三项
     });
 
     const record = await demoInvoke<CollectionRecordDetail>('collection_record_get', {
-      id: TRIAL_REVIEW_RECORD_ID,
+      record_id: TRIAL_REVIEW_RECORD_ID,
     });
     expect(record.mentioned).toBe(true);
     expect(record.rank).toBe(3);

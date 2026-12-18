@@ -417,14 +417,14 @@ describe('demo/handlers/collection · collection_record_list / record_get', () =
   it('详情给完整快照（回答全文 + 引用 + token），id 认不出 ⇒ validation/failed + field=record_id', async () => {
     const seeded = SEED_COLLECTION_RECORDS[0] ?? SEED_BASELINE_RECORDS[0];
     const detail = await demoInvoke<CollectionRecordDetail>('collection_record_get', {
-      id: seeded.id,
+      record_id: seeded.id,
     });
 
     expect(detail.id).toBe(seeded.id);
     expect(detail.answer_text).toBe(seeded.answer_text);
     expect(detail.citations).toEqual(seeded.citations);
 
-    const cause = await capture(() => demoInvoke('collection_record_get', { id: 'nope' }));
+    const cause = await capture(() => demoInvoke('collection_record_get', { record_id: 'nope' }));
     expect(errorCode(cause)).toBe('validation/failed');
     expect(isIpcErrorPayload(cause) && cause.params?.field).toBe('record_id');
   });
@@ -554,7 +554,7 @@ describe('demo/handlers/collection · collection_task_delete（批量删除队�
     });
 
     const record = await demoInvoke<CollectionRecordDetail>('collection_record_get', {
-      id: 'demo-rec-baseline-001',
+      record_id: 'demo-rec-baseline-001',
     });
     expect(record.id).toBe('demo-rec-baseline-001');
   });

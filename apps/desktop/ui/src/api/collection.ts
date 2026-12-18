@@ -57,6 +57,14 @@ export const collectionEngineLogin = (engine: EngineId) =>
 export const collectionRecordList = (roundId: string, filter: RecordFilter = {}) =>
   call<CollectionRecord[]>('collection_record_list', { round_id: roundId, filter });
 
-/** 单条证据的完整快照（回答全文 + 引用 + 截图占位）。 */
-export const collectionRecordGet = (id: string) =>
-  call<CollectionRecordDetail>('collection_record_get', { id });
+/**
+ * 单条证据的完整快照（回答全文 + 引用 + 截图占位）。
+ *
+ * 🔴 入参键名是 `record_id`，不是 `id`：Rust 形参就叫 `record_id`
+ * （`src-tauri/src/ipc/collection.rs` 的 `collection_record_get`，`rename_all = "snake_case"`
+ * ⇒ 键名与形参名逐字相同），与同族的 `round_id` / `task_id` / `project_id` 一个口径。
+ * 发成 `{ id }` 时 demo 分支照跑（handler 当年也读 `args.id`），桌面端却必然报
+ * `missing required key record_id`——键名一致性由 `api/ipc-arg-parity.test.ts` 全量门禁看着。
+ */
+export const collectionRecordGet = (recordId: string) =>
+  call<CollectionRecordDetail>('collection_record_get', { record_id: recordId });

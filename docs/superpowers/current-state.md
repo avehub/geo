@@ -73,6 +73,23 @@
 > `brand_name` + `website`，`industry` 落到建项契约默认值 `b2b_manufacturing`（不是官网内容识别结果），
 > 用户没有事后修正入口。行业修改只影响**之后**生成的题库；已生成题库不重算。
 
+> **2026-12-18 采集页「看证据」在桌面端报 `missing required key record_id`（无命令变更）**：
+> `api/collection.ts` 的 `collectionRecordGet` 发的是 `{ id }`，而 Rust 形参叫 `record_id`
+> （`src-tauri/src/ipc/collection.rs`；`rename_all = "snake_case"` ⇒ 键名与形参名逐字相同，
+> 同族的 `round_id` / `task_id` / `project_id` 都是这个口径）。demo handler 当年也读 `args.id`，
+> 于是 `mise run web` 全绿、`mise run dev` 点「任务队列 → 看证据」必炸（用户报障）。
+> 按差异台账 §1 第三条判（**是缺陷不是差异** ⇒ 以 Rust 后端为真值源）：wrapper 与 demo handler
+> 一并改成 `record_id`，Rust 一行未动，命令面仍 122 条，**不新增台账编号**。
+> 同时补两道守卫，堵的是同一族漂移（`contracts/ipc-command-surface.json` 只钉命令名集合、不钉键名，
+> 键名错了两侧测试都看不见）：
+> - `api/collection.test.ts`：8 条 collection wrapper 走 **Tauri 分支**发出的入参键名（`mockInvoke.lastArgsOf`）；
+> - `api/ipc-arg-parity.test.ts`：**全量 122 条**的双向对照——解析 `src-tauri/src/ipc/*.rs` 的
+>   `#[tauri::command]` 形参名（剔除 `State` / `Window` / `AppHandle` 这些 Tauri 注入项，
+>   `Option<T>` 记为可缺省）↔ `api/*.ts` 里 `call()` 发出的顶层键名；首条用例先钉「解析面覆盖」
+>   （Rust 解析出的命令数 == `IPC_COMMANDS`、每条已注册命令都能找到 wrapper），解析器漂了先红不假绿；
+>   带 `...spread` / 传变量的调用点只判「键名合法」、跳过「必填齐全」。
+>   配套 helper：`src/test/repo-file.ts` 新增 `listRepoDir`（与 `readRepoFile` 同一套向上找仓库根的逻辑）。
+
 > **2026-11-20 关键词生成修复（无命令变更）**：`keyword_generate` 的 Prompt 与系统消息补齐
 > 5 类关键词的中文标签 + 7 类意图词表；模型把 `kind` 回填成「长尾词」这类中文标签时按标签落库，
 > 不再让**整批**响应以 `llm/deserialize` 失败；`intent` 认不出时按 `kind` 给确定性默认，

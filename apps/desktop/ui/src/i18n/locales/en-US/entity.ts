@@ -19,6 +19,10 @@ const entity: ResourceBundle['entity'] = {
     differentiators: 'Differentiators',
     official_tone: 'Official messaging',
     contact: 'Contact',
+    // Fact-check field tokens that are not entity-card fields: `brand` is a legacy value the
+    // model invented (normalized to `unknown` on new parses), kept for historical rows.
+    brand: 'Brand information',
+    unknown: 'Other information',
   },
 
   fieldStatuses: {

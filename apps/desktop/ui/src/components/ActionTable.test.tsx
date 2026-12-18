@@ -117,6 +117,24 @@ describe('ActionTable · 关联证据', () => {
     expect(onOpenEvidence).toHaveBeenCalledWith('record-2');
   });
 
+  it('历史 brand 与未归类字段都查到中文标签，不把模型原始记号送上界面', async () => {
+    const user = userEvent.setup();
+    renderTable(
+      actionOf({ evidence_issue_ids: ['b1', 'b2', 'u1'] }),
+      [
+        issueOf('b1', { field_path: 'brand' }),
+        issueOf('b2', { field_path: 'brand' }),
+        issueOf('u1', { field_path: 'unknown' }),
+      ],
+    );
+    await expandOnlyRow(user);
+
+    expect(screen.getByRole('button', { name: '品牌信息 × 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '其他信息' })).toBeInTheDocument();
+    expect(screen.queryByText('brand')).not.toBeInTheDocument();
+    expect(screen.queryByText('unknown')).not.toBeInTheDocument();
+  });
+
   it('重复的 issue id 只算一次；查不到的问题保留原始 id（不吞破绽）', async () => {
     const user = userEvent.setup();
     renderTable(

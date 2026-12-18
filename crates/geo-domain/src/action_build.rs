@@ -289,21 +289,46 @@ fn kind_label(kind: FactIssueKind, zh: bool) -> &'static str {
     }
 }
 
+/// 处方标题里的字段名。覆盖 `entity_card::ALL_FIELDS` 全量，另加两个哨兵：
+/// `brand`（旧版本模型自造的历史值，库里仍有）与 `unknown`（新解析的归一化结果）。
+/// 漏映射会退回兜底，标题就成了「修正「brand facts」口径」这种中英混排（2026-12-18 报障）。
 fn field_label(field: &str, zh: bool) -> &'static str {
     match (field, zh) {
-        ("price_range", true) => "价格区间",
+        ("standard_name", true) => "公司全称",
+        ("aliases", true) => "品牌别名",
         ("founded_year", true) => "成立年份",
         ("qualifications", true) => "资质认证",
         ("products", true) => "产品参数",
+        ("price_range", true) => "价格区间",
         ("service_regions", true) => "服务地域",
+        ("cases", true) => "客户案例",
+        ("differentiators", true) => "差异化卖点",
+        // 「官方表述」而不是词典里的「官方口径」：标题模板是 `修正「{label}」口径`，
+        // 两个「口径」叠在一起不成句。
+        ("official_tone", true) => "官方表述",
         ("contact", true) => "联系方式",
-        ("price_range", false) => "price range",
+        ("brand", true) => "品牌信息",
+        ("unknown", true) => "其他信息",
+        ("standard_name", false) => "company legal name",
+        ("aliases", false) => "brand aliases",
         ("founded_year", false) => "founding year",
         ("qualifications", false) => "qualifications",
         ("products", false) => "product specifications",
+        ("price_range", false) => "price range",
         ("service_regions", false) => "service regions",
+        ("cases", false) => "customer cases",
+        ("differentiators", false) => "differentiators",
+        ("official_tone", false) => "official statements",
         ("contact", false) => "contact details",
-        _ => "brand facts",
+        ("brand", false) => "brand information",
+        ("unknown", false) => "other information",
+        _ => {
+            if zh {
+                "实体信息"
+            } else {
+                "entity facts"
+            }
+        }
     }
 }
 
@@ -456,5 +481,35 @@ mod tests {
         assert!(actions
             .iter()
             .all(|action| action.status == ActionStatus::Todo));
+    }
+
+    /// 实体卡 11 个字段都必须有自己的标签：漏一个，处方标题就会回落成
+    /// 「修正「brand facts」口径」这种中英混排的兜底（2026-12-18 用户报障）。
+    /// `brand` 是历史模型自造字段（已在新解析里归一成 `unknown`），仍要能读；
+    /// `unknown` 是归一化后的哨兵，也要有标签，不能把机器记号送上界面。
+    #[test]
+    fn field_labels_cover_every_entity_card_field_and_sentinels() {
+        let expected = [
+            ("standard_name", "公司全称", "company legal name"),
+            ("aliases", "品牌别名", "brand aliases"),
+            ("founded_year", "成立年份", "founding year"),
+            ("qualifications", "资质认证", "qualifications"),
+            ("products", "产品参数", "product specifications"),
+            ("price_range", "价格区间", "price range"),
+            ("service_regions", "服务地域", "service regions"),
+            ("cases", "客户案例", "customer cases"),
+            ("differentiators", "差异化卖点", "differentiators"),
+            ("official_tone", "官方表述", "official statements"),
+            ("contact", "联系方式", "contact details"),
+            ("brand", "品牌信息", "brand information"),
+            ("unknown", "其他信息", "other information"),
+        ];
+        for (field, zh, en) in expected {
+            assert_eq!(field_label(field, true), zh, "{field} 的中文标签");
+            assert_eq!(field_label(field, false), en, "{field} 的英文标签");
+        }
+        // 兜底只给真正没见过的历史记号，且不再混英文。
+        assert_eq!(field_label("legacy_custom_field", true), "实体信息");
+        assert_eq!(field_label("legacy_custom_field", false), "entity facts");
     }
 }

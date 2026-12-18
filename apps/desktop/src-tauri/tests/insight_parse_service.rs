@@ -17,6 +17,10 @@ use geo_desktop_lib::services::{
 };
 
 fn parse_body(confidence: f64) -> String {
+    parse_body_with_field_path("price_range", confidence)
+}
+
+fn parse_body_with_field_path(field_path: &str, confidence: f64) -> String {
     openai_response(
         &serde_json::json!({
             "mentions": [
@@ -36,7 +40,7 @@ fn parse_body(confidence: f64) -> String {
             "sources": [{ "url": "https://www.example.com/guide", "title": "选型指南", "type": "owned_page" }],
             "risks": ["absolute_wording"],
             "issues": [{
-                "kind": "wrong", "field_path": "price_range",
+                "kind": "wrong", "field_path": field_path,
                 "answer_excerpt": "199 元起", "entity_value": "299 元起", "confidence": 0.9
             }],
             "confidence": confidence
@@ -88,6 +92,64 @@ async fn collect_once(state: &geo_desktop_lib::state::AppState) -> (ProjectId, S
         .expect("排一轮");
     service.execute_round(&round.id).await.expect("采集 + 解析");
     (project_id, round.id)
+}
+
+/// 模型自造的 `field_path`（用户报障里的 `brand`）不许落库。
+///
+/// 真实链路里 `field_path` 同时喂给两处：行动中心按字段聚合处方（同字段合并证据），
+/// 界面按 `entity.fields.<path>` 查标签。模型随手写 `brand` / `brand facts` 时，
+/// 界面只能露出机器记号，处方标题也会回落到英文兜底。
+#[tokio::test]
+async fn parse_prompt_pins_issue_field_path_to_entity_card_fields() {
+    let transport = ScriptedTransport::new(vec![
+        openai_response("推荐宏宇泵业（第二），价格 199 元起。南方泵业排第一。"),
+        parse_body(0.9),
+    ]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let (_project_id, _round_id) = collect_once(&state).await;
+
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 2, "先采集回答、再解析");
+    let body: serde_json::Value =
+        serde_json::from_str(&requests[1].body).expect("解析请求体是 JSON");
+    let prompt = body["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .map(|message| message["content"].as_str().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    for field in geo_domain::entity_card::ALL_FIELDS {
+        assert!(
+            prompt.contains(field),
+            "解析提示必须把实体卡字段 {field} 明确交给模型"
+        );
+    }
+    assert!(
+        prompt.contains("无法归类"),
+        "提示要说明归不了类时写什么，而不是任由模型自造字段名"
+    );
+}
+
+#[tokio::test]
+async fn unclassified_model_field_path_is_normalized_to_unknown() {
+    let transport = ScriptedTransport::new(vec![
+        openai_response("推荐宏宇泵业（第二），价格 199 元起。"),
+        parse_body_with_field_path("brand", 0.9),
+    ]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let (_project_id, round_id) = collect_once(&state).await;
+
+    let board = InsightService::from_state(&state)
+        .fact_check_list(round_id)
+        .await
+        .expect("核查问题");
+    assert_eq!(board.issues.len(), 1);
+    assert_eq!(
+        board.issues[0].field_path, "unknown",
+        "实体卡枚举之外的 field_path 必须归一成 unknown，不能把模型自造值落库"
+    );
 }
 
 #[tokio::test]

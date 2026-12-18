@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use geo_domain::entity_card::ALL_FIELDS;
 use geo_domain::{
     AnswerInsight, AnswerShape, BrandMention, BrandRole, Citation, CollectionRecord,
     CollectionRound, CorrectionChannel, FactCheckBoard, FactCheckIssue, FactCheckSummary,
@@ -520,6 +521,11 @@ impl InsightService {
         } else {
             context.competitors.join("、")
         };
+        // 🔴 `field_path` 是**枚举**，不是自由文本：行动中心按它聚合处方（同字段合并证据），
+        // 界面按 `entity.fields.<path>` 查标签。只给一个 `price_range` 示例时，模型会自造
+        // `brand` / `brand facts` 这类不在实体卡里的字段名——处方标题回落成中英混排、
+        // 证据标签露出机器记号（2026-12-18 用户报障）。这里把 11 个合法字段一次列全。
+        let allowed_fields = ALL_FIELDS.join("、");
         let prompt = format!(
             "本品牌：{brand}；别名：{aliases}\n竞品：{competitors}\n实体卡（事实真值）：{ground_truth}\n\
              用户问题：{prompt_text}\n回答原文：{answer}\n\
@@ -535,7 +541,9 @@ impl InsightService {
              \"issues\":[{{\"kind\":\"wrong|outdated|missing\",\"field_path\":\"price_range\",\
              \"answer_excerpt\":\"原文片段\",\"entity_value\":\"实体卡口径\",\"confidence\":0.9}}],\
              \"confidence\":0.0到1.0}}。\n\
+             field_path 只能取以下实体卡字段之一：{allowed_fields}；无法归类时写 \"unknown\"。\n\
              只把**确实出现在原文里**的品牌/来源/问题写进结果；没有就给空数组。",
+            allowed_fields = allowed_fields,
             brand = context.brand,
             aliases = context.aliases,
             competitors = competitors,
@@ -629,26 +637,27 @@ impl InsightService {
             .issues
             .into_iter()
             .filter(|issue| issue.answer_excerpt.trim() != "" || issue.entity_value.trim() != "")
-            .map(|issue| FactCheckIssue {
-                id: uuid::Uuid::new_v4().to_string(),
-                round_id: record.round_id.clone(),
-                record_id: record.id.clone(),
-                prompt_id: record.prompt_id.clone(),
-                prompt_text: record.prompt_text.clone(),
-                engine: record.engine,
-                kind: issue.kind,
-                field_path: if issue.field_path.trim().is_empty() {
-                    "unknown".to_string()
-                } else {
-                    issue.field_path.trim().to_string()
-                },
-                answer_excerpt: issue.answer_excerpt,
-                entity_value: issue.entity_value,
-                confidence: issue.confidence.unwrap_or(confidence).clamp(0.0, 1.0),
-                status: FactIssueStatus::Open,
-                correction_channel: channel_for(&issue.field_path),
-                note: None,
-                resolved_at: None,
+            .map(|issue| {
+                // 提示词已限定枚举，这里仍兜一道：模型不按提示写时归一成 `unknown`，
+                // 不让自造字段名落库（历史行里的 `brand` 由标签词典继续兜住显示）。
+                let field_path = normalize_field_path(&issue.field_path);
+                FactCheckIssue {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    round_id: record.round_id.clone(),
+                    record_id: record.id.clone(),
+                    prompt_id: record.prompt_id.clone(),
+                    prompt_text: record.prompt_text.clone(),
+                    engine: record.engine,
+                    kind: issue.kind,
+                    correction_channel: channel_for(&field_path),
+                    field_path,
+                    answer_excerpt: issue.answer_excerpt,
+                    entity_value: issue.entity_value,
+                    confidence: issue.confidence.unwrap_or(confidence).clamp(0.0, 1.0),
+                    status: FactIssueStatus::Open,
+                    note: None,
+                    resolved_at: None,
+                }
             })
             .collect::<Vec<_>>();
         let citations = parsed
@@ -854,6 +863,20 @@ fn citation_of(source: ParsedSource) -> Option<Citation> {
         title: source.title,
         source_type: parse_source_type(source.r#type.as_deref().unwrap_or("other")),
     })
+}
+
+/// 模型返回的 `field_path` 只接受实体卡字段枚举与 `unknown` 哨兵。
+///
+/// 空值沿用历史上的 `unknown`；实体卡枚举之外的自造值（`brand`、`brand facts`…）
+/// 同样归一成 `unknown`——保留原文会同时污染两处消费方：行动中心按字段聚合，
+/// 界面按 `entity.fields.<path>` 查标签（查不到就露机器记号）。
+fn normalize_field_path(raw: &str) -> String {
+    let value = raw.trim();
+    if value == "unknown" || ALL_FIELDS.contains(&value) {
+        value.to_string()
+    } else {
+        "unknown".to_string()
+    }
 }
 
 fn channel_for(field_path: &str) -> CorrectionChannel {

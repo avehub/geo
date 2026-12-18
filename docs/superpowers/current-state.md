@@ -106,6 +106,21 @@
 > 守卫：`components/ActionTable.test.tsx`（分组 / 去重 / 菜单流转 / 置灰理由）、
 > `pages/ActionPage.test.tsx`（「标记完成」改走更多菜单）。
 
+> **2026-12-18 解析 `field_path` 收窄到实体卡枚举（无命令变更）**：
+> 上一轮行动中心报障的残留是「brand」这个字段记号本身——解析提示只给了 `price_range`
+> 一个示例、没给合法集合，模型便自造 `brand` / `brand facts`，于是处方标题回落成中英混排、
+> 证据标签只能露出机器记号。现在：
+> - `InsightService` 的解析提示列全 `entity_card::ALL_FIELDS`（11 个），并写明
+>   「无法归类时写 `unknown`」；`normalize_field_path` 另兜一道：空值或枚举外的模型输出
+>   一律归一成 `unknown`（历史行里的 `brand` 不迁移、由词典继续显示）。
+> - `entity.fields` 补两条：`brand` =「品牌信息」/ `Brand information`（历史数据），
+>   `unknown` =「其他信息」/ `Other information`（新解析哨兵）。
+> - `geo-domain::action_build::field_label` 补齐 11 个字段 + `brand` / `unknown` 的中英映射；
+>   `official_tone` 在标题里用「官方表述」（模板是 `修正「{label}」口径`，避免「官方口径」叠词）；
+>   兜底改为「实体信息 / entity facts」，不再出现 `brand facts`。
+> 守卫：`insight_parse_service`（提示含全部合法字段、模型自造值归一成 `unknown`）、
+> `action_build` 的标签全量用例、`ActionTable` 的历史 `brand` / `unknown` 标签用例。
+
 > **2026-11-20 关键词生成修复（无命令变更）**：`keyword_generate` 的 Prompt 与系统消息补齐
 > 5 类关键词的中文标签 + 7 类意图词表；模型把 `kind` 回填成「长尾词」这类中文标签时按标签落库，
 > 不再让**整批**响应以 `llm/deserialize` 失败；`intent` 认不出时按 `kind` 给确定性默认，

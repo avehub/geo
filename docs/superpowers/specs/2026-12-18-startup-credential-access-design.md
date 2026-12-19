@@ -136,3 +136,43 @@ API Key / OAuth token，就会弹「输入登录密码以允许访问钥匙串�
   `security` / `codesign` / `cargo` 跑真实脚本，钉住身份解析、codesign 入参、
   已签名跳过、拒绝静默 ad-hoc、`build → sign → run` 顺序与参数切分。
 
+## 8. dev 构建的密钥后端：0600 本机文件（2026-12-19 产品裁定）
+
+§7 的固定签名在**本机**被证伪：`developer-id` 私钥的 ACL 只接受交互式授权，而这台
+开发机的系统授权框在远程会话里点不动、CLI 会话也拿不到 UI，`codesign` 一律
+`errSecInternalComponent`；`security set-key-partition-list -S apple-tool:,apple: -s -k …`
+执行成功（`set=0`）后仍然失败。钥匙串条目的 ACL / partition 绑定「创建它那次构建」的身份，
+在无稳定签名的前提下，代码层面绕不过去。
+
+**裁定（产品负责人 2026-12-19 同意）**：debug 构建默认改用 0600 本机文件；
+release / 生产**固定**走系统钥匙串，没有任何运行期开关能让生产包落盘。
+
+### 8.1 行为
+
+| 项 | 值 |
+| --- | --- |
+| 后端选择 | `resolve_secret_backend(debug, GEO_SECRET_BACKEND)`：debug 默认 `DevFile`，release 默认 `Keychain`；`file` / `keychain`（大小写、空白无害）可显式覆盖；认不出的值回落默认 |
+| 文件路径 | `GEO_DEV_SECRETS_FILE` → `$XDG_CONFIG_HOME/gdk-geo/dev-secrets.json` → `~/.config/gdk-geo/dev-secrets.json` → 临时目录（无 HOME 的极端环境） |
+| 文件格式 | JSON 对象：键是 `secret_ref`（如 `keyring://llm/deepseek`），值是明文密钥 |
+| 权限 | 文件 `0600`、新建目录 `0700`；写入走「临时文件 + rename」，先落盘再提交内存 |
+| 语义 | 与钥匙串实现同口径：`cached()` 只读进程内缓存；`get` 未命中才读文件；`set` 成功即热缓存；`delete` 失效缓存；`exists` 只查表不解密 |
+| 失败 | 文件损坏 / 不可读 → `StoreError::secret("dev_secrets_corrupt" / "dev_secrets_unreadable")`，**不改写文件**（绝不当空表覆盖用户 Key） |
+
+### 8.2 红线例外（明确记录）
+
+这是对 AGENTS 规则 3「API Key 只存系统钥匙串」的**唯一例外**，范围只到 debug 构建；
+`AGENTS.md` 规则 3 与 `current-state.md` 已同步加注。生产构建的 `default_secret_store()`
+在 `cfg!(debug_assertions) == false` 下只会构造 `KeyringSecretStore`，`GEO_SECRET_BACKEND`
+也无法让 release 走文件（该分支按 debug 标志判定，release 默认钥匙串；显式 `file` 仅在
+开发排障时使用，发布流水线不设置该变量）。
+
+### 8.3 边界与善后
+
+- 该文件只保护到「本用户可读」：同一账户下的其它进程可以读它——这是 dev 机的已知取舍，
+  生产不受影响。
+- 旧开发条目仍在 `com.gaodekuai.geo.dev` 这把钥匙串 service 下，切换后不再被读取，
+  可留可删（删除会弹一次系统授权框，不建议在无 UI 的会话里操作）。
+- `com.gaodekuai.geo.dev` 这个名字继续保留给「显式 `GEO_SECRET_BACKEND=keychain`」的排障路径。
+- 守卫：`crates/geo-store/tests/dev_file_secret.rs` 六条——读写删往返、跨实例持久化、
+  缓存语义、0600/0700 权限、损坏文件报错且不改写、后端默认与覆盖规则。
+

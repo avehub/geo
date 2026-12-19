@@ -159,6 +159,7 @@ mise run web      # demo 模式：纯前端 + 静态数据，不连后端（浏�
 1. **TDD**：先写失败测试，跑红，再写最小实现。没有失败测试就不写生产代码。
 2. **测试禁止联网**：所有 HTTP/LLM 交互走 `fixtures/` 录制数据或 `wiremock`。CI 中不提供任何 API Key。
 3. **密钥永不落库**：API Key 只存系统钥匙串（`SecretStore` trait），数据库仅存 `secret_ref` 字符串。日志与错误信息中不得出现 Key。
+   （**唯一例外**：debug 构建默认走 0600 本机文件 `~/.config/gdk-geo/dev-secrets.json`，release 仍固定走钥匙串；裁定与边界见 `docs/superpowers/specs/2026-12-18-startup-credential-access-design.md` §8。）
 4. **crate 分层不可反向依赖**：`geo-domain` 不依赖任何其他 crate 且不做 IO；`geo-llm`/`geo-crawler`/`geo-store` 可依赖 `geo-domain`；`src-tauri` 依赖全部。
 5. **选型约束**：HTTP 客户端用 `reqwest` + `rustls-tls`（禁用 `native-tls`，避免 openssl 依赖）；SQLite 用 sqlx 的 bundled 编译；迁移用 `sqlx::migrate!`，不引入 refinery。
 6. **文案合规**：UI 与生成内容禁用“保证排名/霸屏/第一/最”等绝对化用语，英文同理（禁 `guaranteed ranking` / `#1` / `best` / `100%` 这类绝对化表述）；生成内容默认 `PendingReview` 状态。

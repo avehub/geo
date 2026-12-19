@@ -61,6 +61,17 @@
 > 守卫：`scripts/tests/dev-sign.test.sh`（stub security/codesign/cargo，并入 `mise run test`）。
 > 规格：`docs/superpowers/specs/2026-12-18-startup-credential-access-design.md` §7。
 
+> **2026-12-19 dev 密钥后端改为 0600 本机文件（debug-only，命令面不变）**：§7 的固定 Developer ID
+> 签名在本机走不通——`developer-id` 私钥 ACL 只接受交互式授权，而这台机器的系统授权框在远程会话里
+> 点不动、CLI 会话拿不到 UI，`codesign` 恒 `errSecInternalComponent`（`set-key-partition-list` 成功
+> 后依旧）。经产品负责人同意，debug 构建默认改用 `DevFileSecretStore`：`~/.config/gdk-geo/dev-secrets.json`
+> （`GEO_DEV_SECRETS_FILE` / `XDG_CONFIG_HOME` 可改路径），文件 0600、目录 0700、临时文件 + rename、
+> 损坏即报错不改写；`cached/get/set/delete/exists` 与钥匙串实现同语义。release 固定钥匙串，
+> `GEO_SECRET_BACKEND=file|keychain` 仅供排障。这是 AGENTS 规则 3 的**唯一例外**（仅 debug），
+> 已同步加注；守卫 `crates/geo-store/tests/dev_file_secret.rs` 六条。`scripts/dev-sign.sh` /
+> `dev-run.sh` 保留（换到钥匙串授权正常的机器仍可用），本机不再依赖它。
+> 规格：同文件 §8。
+
 > **2026-12-12 「钥匙串读取失败」与「需要登录」分开报（无命令变更）**：取 Key 的出口原先把
 > `get` 的**任何**错误都记成 `LoginRequired`，于是「Key 在钥匙串里、这一次没读出来」（重编过应用
 > ACL 失效、系统授权框被取消或超时、`keychain_busy`）时，队列写「需要登录 / 去接入」、接入弹窗的

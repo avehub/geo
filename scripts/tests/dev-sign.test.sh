@@ -147,4 +147,17 @@ grep -q '^cargo build.*--no-default-features' "$STUB_LOG" || { echo "FAIL: cargo
 grep -q '^RUN --smoke 1' "$STUB_LOG" || { echo "FAIL: 应用参数未按 -- 之后原样透传"; cat "$STUB_LOG"; exit 1; }
 grep -q '^RUN .*--color' "$STUB_LOG" && { echo "FAIL: cargo 的 --color 泄漏给应用了"; exit 1; }
 
+# ── ⑧ 签名失败不能让 dev 起不来（debug 已用 0600 文件存 Key）────────────────
+cat > "$STUB/codesign" <<'STUB_EOF'
+#!/usr/bin/env bash
+echo "codesign $*" >> "$STUB_LOG"
+exit 1
+STUB_EOF
+chmod +x "$STUB/codesign"
+
+: > "$STUB_LOG"
+"$RUN" run --no-default-features --color always -- >/dev/null 2>&1 \
+  || { echo "FAIL: 签名失败时 dev-run 仍应启动应用"; cat "$STUB_LOG"; exit 1; }
+grep -q '^RUN' "$STUB_LOG" || { echo "FAIL: 签名失败后没有启动应用"; cat "$STUB_LOG"; exit 1; }
+
 echo "dev-sign.test.sh PASS"

@@ -69,5 +69,9 @@ bin="$bin_dir/$profile/$BIN_NAME"
 [[ -x "$bin" ]] || die "找不到构建产物：$bin"
 
 # ③ 固定签名 → 启动
-"$ROOT/scripts/dev-sign.sh" "$bin"
+# 签名是**尽力而为**：debug 构建的密钥已改 0600 文件（规格 §8），没有证书 / 钥匙串
+# 授权不可用时不该把开发窗口一起拦住，只提示一句继续启动。
+if ! "$ROOT/scripts/dev-sign.sh" "$bin"; then
+  echo "⚠️  dev-run: 固定签名失败（debug 已用本机文件存 Key，不影响启动；release 不受影响）" >&2
+fi
 exec "$bin" ${app_args[@]+"${app_args[@]}"}

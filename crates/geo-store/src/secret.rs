@@ -178,6 +178,245 @@ impl SecretStore for MemorySecretStore {
 }
 
 // ---------------------------------------------------------------------------
+// dev 构建的「本机加密文件」后端
+// ---------------------------------------------------------------------------
+
+/// 密钥后端选择。
+///
+/// - [`SecretBackend::Keychain`]：系统钥匙串（release / 生产的唯一选择）。
+/// - [`SecretBackend::DevFile`]：**仅 debug 构建**使用的 0600 本机文件。
+///
+/// 为什么需要它：macOS 开发构建是 ad-hoc 签名，钥匙串条目的 ACL / partition 绑定
+/// 「创建它那次构建」的身份，重编后第一次解密必弹「输入登录密码」；如果开发机的
+/// 系统授权框本身不可交互（远程会话 / 私钥 ACL 拒绝），连固定 Developer ID 签名
+/// 都救不回来。详见 `docs/superpowers/specs/2026-12-18-startup-credential-access-design.md` §8。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretBackend {
+    Keychain,
+    DevFile,
+}
+
+/// 按「是否 debug 构建 + `GEO_SECRET_BACKEND` 覆盖」决定后端。
+///
+/// 认不出的取值回落默认：环境变量写错不该让应用起不来。
+pub fn resolve_secret_backend(debug: bool, override_value: Option<&str>) -> SecretBackend {
+    match override_value
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("file") => SecretBackend::DevFile,
+        Some("keychain") => SecretBackend::Keychain,
+        _ if debug => SecretBackend::DevFile,
+        _ => SecretBackend::Keychain,
+    }
+}
+
+/// 应用使用的密钥存储：debug 默认文件、release 默认钥匙串。
+pub fn default_secret_store() -> Arc<dyn SecretStore> {
+    let override_value = std::env::var("GEO_SECRET_BACKEND").ok();
+    let backend = resolve_secret_backend(cfg!(debug_assertions), override_value.as_deref());
+    // 只打后端名与文件路径：排障时一眼看出「到底用了哪个存储」，且不涉及任何密钥值。
+    match backend {
+        SecretBackend::DevFile => {
+            let store = DevFileSecretStore::from_env();
+            tracing::info!(backend = "dev_file", path = %store.path().display(), "密钥后端已选定");
+            Arc::new(store)
+        }
+        SecretBackend::Keychain => {
+            tracing::info!(backend = "keychain", "密钥后端已选定");
+            Arc::new(KeyringSecretStore::with_default_service())
+        }
+    }
+}
+
+/// 覆盖密钥文件路径的环境变量（测试与排障用）。
+const DEV_SECRETS_FILE_ENV: &str = "GEO_DEV_SECRETS_FILE";
+/// 默认相对路径：`$XDG_CONFIG_HOME`（缺省 `~/.config`）下。
+const DEV_SECRETS_RELATIVE: &str = "gdk-geo/dev-secrets.json";
+
+/// **仅开发构建**使用的本机文件密钥存储（0600 JSON）。
+///
+/// 红线与取舍（产品负责人 2026-12-19 裁定，规格 §8）：这是对 AGENTS 规则 3
+/// 「API Key 只存系统钥匙串」的**唯一例外**，只作用于 debug 构建；release 构建
+/// 由 [`default_secret_store`] 固定走钥匙串，不存在任何运行期开关能让生产包落盘。
+///
+/// 语义与钥匙串实现保持一致：`cached()` 只读进程内缓存、`get` 未命中才读文件、
+/// `set` 成功即热缓存、`delete` 失效缓存。文件读取失败（损坏 / 不可读）一律报错，
+/// 绝不当成空表覆盖——否则一次写盘就把用户的 Key 抹了。
+#[derive(Clone)]
+pub struct DevFileSecretStore {
+    path: std::path::PathBuf,
+    state: Arc<Mutex<DevFileState>>,
+}
+
+#[derive(Default)]
+struct DevFileState {
+    /// 已加载的文件内容；`None` = 还没读过。
+    loaded: Option<HashMap<String, String>>,
+    /// 进程内热缓存（与钥匙串实现的 `SecretCache` 同语义）。
+    cache: HashMap<String, String>,
+}
+
+impl std::fmt::Debug for DevFileSecretStore {
+    /// 刻意只打印路径：`{:?}` 不得把密钥值带进日志。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DevFileSecretStore")
+            .field("path", &self.path)
+            .finish()
+    }
+}
+
+impl DevFileSecretStore {
+    pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            state: Arc::new(Mutex::new(DevFileState::default())),
+        }
+    }
+
+    /// `GEO_DEV_SECRETS_FILE` → `$XDG_CONFIG_HOME/gdk-geo/dev-secrets.json`
+    /// → `~/.config/gdk-geo/dev-secrets.json` → 临时目录（无 HOME 的极端环境）。
+    pub fn from_env() -> Self {
+        Self::new(Self::default_path())
+    }
+
+    pub fn default_path() -> std::path::PathBuf {
+        if let Some(value) = std::env::var_os(DEV_SECRETS_FILE_ENV) {
+            if !value.is_empty() {
+                return std::path::PathBuf::from(value);
+            }
+        }
+        if let Some(value) = std::env::var_os("XDG_CONFIG_HOME") {
+            if !value.is_empty() {
+                return std::path::PathBuf::from(value).join(DEV_SECRETS_RELATIVE);
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            return std::path::PathBuf::from(home)
+                .join(".config")
+                .join(DEV_SECRETS_RELATIVE);
+        }
+        std::env::temp_dir().join(DEV_SECRETS_RELATIVE)
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, DevFileState>, StoreError> {
+        self.state
+            .lock()
+            .map_err(|_| StoreError::secret("lock_poisoned"))
+    }
+
+    fn load(state: &mut DevFileState, path: &std::path::Path) -> Result<(), StoreError> {
+        if state.loaded.is_some() {
+            return Ok(());
+        }
+        let map = match std::fs::read(path) {
+            Ok(bytes) if bytes.is_empty() => HashMap::new(),
+            Ok(bytes) => serde_json::from_slice::<HashMap<String, String>>(&bytes)
+                .map_err(|_| StoreError::secret("dev_secrets_corrupt"))?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+            Err(_) => return Err(StoreError::secret("dev_secrets_unreadable")),
+        };
+        state.loaded = Some(map);
+        Ok(())
+    }
+
+    fn persist(path: &std::path::Path, map: &HashMap<String, String>) -> Result<(), StoreError> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let existed = parent.exists();
+                std::fs::create_dir_all(parent)
+                    .map_err(|_| StoreError::secret("dev_secrets_write"))?;
+                #[cfg(unix)]
+                if !existed {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ =
+                        std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+                }
+            }
+        }
+        let bytes =
+            serde_json::to_vec_pretty(map).map_err(|_| StoreError::secret("dev_secrets_encode"))?;
+        let tmp = path.with_extension("json.tmp");
+        write_private(&tmp, &bytes)?;
+        std::fs::rename(&tmp, path).map_err(|_| StoreError::secret("dev_secrets_write"))
+    }
+}
+
+/// 以 0600 写入（不存在则创建，存在则截断）。
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), StoreError> {
+    use std::io::Write;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|_| StoreError::secret("dev_secrets_write"))?;
+    file.write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| StoreError::secret("dev_secrets_write"))
+}
+
+#[async_trait::async_trait]
+impl SecretStore for DevFileSecretStore {
+    async fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        let mut state = self.lock()?;
+        Self::load(&mut state, &self.path)?;
+        let mut next = state.loaded.clone().unwrap_or_default();
+        next.insert(key.to_string(), value.to_string());
+        // 先落盘再提交内存：写失败时内存与文件不分叉，缓存也不会热起来。
+        Self::persist(&self.path, &next)?;
+        state.loaded = Some(next);
+        state.cache.insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    fn cached(&self, key: &str) -> Option<String> {
+        self.state.lock().ok()?.cache.get(key).cloned()
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        let mut state = self.lock()?;
+        Self::load(&mut state, &self.path)?;
+        let value = state.loaded.as_ref().and_then(|map| map.get(key)).cloned();
+        if let Some(value) = &value {
+            state.cache.insert(key.to_string(), value.clone());
+        }
+        Ok(value)
+    }
+
+    async fn exists(&self, key: &str) -> Result<bool, StoreError> {
+        let mut state = self.lock()?;
+        Self::load(&mut state, &self.path)?;
+        Ok(state
+            .loaded
+            .as_ref()
+            .is_some_and(|map| map.contains_key(key)))
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StoreError> {
+        let mut state = self.lock()?;
+        Self::load(&mut state, &self.path)?;
+        let mut next = state.loaded.clone().unwrap_or_default();
+        if next.remove(key).is_some() {
+            Self::persist(&self.path, &next)?;
+            state.loaded = Some(next);
+        }
+        state.cache.remove(key);
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 系统钥匙串实现
 // ---------------------------------------------------------------------------
 

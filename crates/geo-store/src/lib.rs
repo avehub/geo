@@ -24,7 +24,8 @@ pub use repo::{
     SiteRepo, SyncLogEntry, SyncStatus,
 };
 pub use secret::{
-    parse_secret_ref, secret_ref, KeyringSecretStore, MemorySecretStore, SecretStore,
+    default_secret_store, parse_secret_ref, resolve_secret_backend, secret_ref, DevFileSecretStore,
+    KeyringSecretStore, MemorySecretStore, SecretBackend, SecretStore,
 };
 pub use settings::{
     AppSettings, ConcurrencyConfig, ModelConfig, NotifyConfig, ProxyConfig, RateLimitConfig,

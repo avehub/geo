@@ -15,7 +15,7 @@ use std::time::Duration;
 use geo_crawler::{FetchLimits, SiteFetcher};
 use geo_domain::GeoError;
 use geo_llm::{FixtureTransport, LlmClient, LlmConfig, LlmProvider, ReqwestTransport, Transport};
-use geo_store::{AppSettings, KeyringSecretStore, SecretStore, SettingsRepo};
+use geo_store::{default_secret_store, AppSettings, SecretStore, SettingsRepo};
 use sqlx::SqlitePool;
 
 use crate::error::{err_codes, IpcError};
@@ -178,7 +178,7 @@ impl AppState {
 
         Ok(Self {
             pool: pool.clone(),
-            secrets: Arc::new(KeyringSecretStore::with_default_service()),
+            secrets: default_secret_store(),
             llm: Arc::new(LlmFactory::production(
                 Duration::from_secs(settings.model.timeout_secs),
                 proxy.clone(),

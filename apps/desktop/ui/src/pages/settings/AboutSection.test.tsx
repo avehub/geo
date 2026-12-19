@@ -288,7 +288,7 @@ describe('设置 · 关于段', () => {
     const dialog = await screen.findByRole('dialog');
 
     expect(
-      await within(dialog).findByRole('heading', { name: '搞钱GEO客户端 · 隐私政策' }),
+      await within(dialog).findByRole('heading', { name: '稿钱GEO客户端 · 隐私政策' }),
     ).toBeInTheDocument();
     expect(within(dialog).getAllByRole('heading').length).toBeGreaterThan(10);
     expect(within(dialog).getAllByRole('table').length).toBeGreaterThanOrEqual(8);

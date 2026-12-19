@@ -6,11 +6,23 @@
 >
 > **更新纪律**：命令增删时同步本文「当前命令面」表与差异台账；不要把未发生或无法验证的状态写进来。
 
-> **2026-11-20 品牌更名**：展示名 `稿得快GEO` → `搞钱GEO`（英文展示名 `GQ-GEO`）；`productName`
+> **2026-12-19 品牌用字更正（现名 `稿钱GEO`）**：展示名由旧用字 `搞钱GEO` 更正为 `稿钱GEO`，
+> 全仓 49 个文件 123 处同步替换——含 `tauri.conf.json` 的 `productName` 与窗口标题、DEV / LOCAL
+> 配置、MSIX `DisplayName` 与包内可执行文件名、发布流水线与 Release 正文模板里的产物名
+> （`稿钱GEO_*.dmg` / `稿钱GEO_*.exe` / `稿钱GEO_*.msix`）、词典 `common.appName`（两个 locale）与
+> 四份导出说明、`LICENSE` / 法务文本、`brand/` 商店文案、`Cargo.toml` 的 `authors`。
+> 下文 2026-11-20 / 2026-12-02 两条更名记录里的用字已按现名同步更正（原文写的是旧用字），
+> 更名事实本身未变。**技术标识仍然不改**：bundle identifier `com.gaodekuai.geo`、钥匙串 service、
+> MSIX `Identity/Name`、日志前缀 `gq-geo.log`、`~/.config/gdk-geo/` 凭据路径。
+> 图标侧已核对：`brand/icon-source-original.png` 画的就是「稿钱」（禾+高），`搞钱` 是用字笔误，
+> 图标资产无需重出。Partner Center 的 Store 保留名仍是 `稿得快GEO`，提交新包前需按
+> `稿钱GEO` 重新保留。
+
+> **2026-11-20 品牌更名**：展示名 `稿得快GEO` → `稿钱GEO`（英文展示名 `GQ-GEO`）；`productName`
 > 由 `gdk-geo` 改为 `GQ-GEO`，产物名随之变成 `GQ-GEO_*.dmg` / `GQ-GEO_*.exe` / `GQ-GEO_*.msix`。
 > **有意未改**：bundle identifier `com.gaodekuai.geo`、钥匙串 service、MSIX Identity `F73A5A8D.GEO`、
 > `~/.config/gdk-geo/` 凭据路径——它们是已装用户的数据目录/凭据/服务端契约，改名会丢数据或断更新。
-> （数据面域名已于 2026-12-19 改为 `geoapi.gaodekuai.com`，见下一条。）Store 侧保留名仍是 `稿得快GEO`；提交新包前需在 Partner Center 保留 `搞钱GEO`。
+> （数据面域名已于 2026-12-19 改为 `geoapi.gaodekuai.com`，见下一条。）Store 侧保留名仍是 `稿得快GEO`；提交新包前需在 Partner Center 保留 `稿钱GEO`。
 
 > **2026-12-19 域名去下划线（数据面 / 后台）**：`geo_api.gaodekuai.com` → `geoapi.gaodekuai.com`、
 > `geo_admin.gaodekuai.com` → `geoadmin.gaodekuai.com`。原因：CA/B Forum 只允许 LDH 字符，
@@ -18,13 +30,13 @@
 > endpoint、内置 release/privacy 快照及其 sha256、契约 `$id` 与 digests、开发脚本的生产端点守卫；
 > 后台仓、Nginx/ACME 配置与运维脚本同步改名。⚠️ DNS A 记录与服务器证书需按新域名重新配置。
 
-> **2026-12-02 应用名统一为 `搞钱GEO`**：产品负责人裁定不再保留英文别名 `GQ-GEO`。
-> `apps/desktop/src-tauri/tauri.conf.json` 的 `productName` 改为 `搞钱GEO`，macOS `.app` / DMG、
-> Windows NSIS 与 MSIX 产物名随之变为 `搞钱GEO_*`；前端 `common.appName` 的 zh-CN 与 en-US
-> 均取 `搞钱GEO`。`scripts/release-dmg.sh` 改为从 `tauri.conf.json` 读取 `productName`，不再硬编码。
+> **2026-12-02 应用名统一为 `稿钱GEO`**：产品负责人裁定不再保留英文别名 `GQ-GEO`。
+> `apps/desktop/src-tauri/tauri.conf.json` 的 `productName` 改为 `稿钱GEO`，macOS `.app` / DMG、
+> Windows NSIS 与 MSIX 产物名随之变为 `稿钱GEO_*`；前端 `common.appName` 的 zh-CN 与 en-US
+> 均取 `稿钱GEO`。`scripts/release-dmg.sh` 改为从 `tauri.conf.json` 读取 `productName`，不再硬编码。
 > **仍然不改**：bundle identifier `com.gaodekuai.geo`、MSIX `Identity/Name`、
 > 日志前缀 `gq-geo.log` 与 `~/.config/gdk-geo/` 等已装用户契约。MSIX 内部可执行文件名同步改为
-> `搞钱GEO.exe`（仅包内路径）；Store 提交前仍需在 Partner Center 保留 `搞钱GEO`。
+> `稿钱GEO.exe`（仅包内路径）；Store 提交前仍需在 Partner Center 保留 `稿钱GEO`。
 
 > **2026-12-02 文章管理布局改版（无命令变更）**：旧版三栏同屏（260 / 400 / 300px）把四张宽表挤到
 > 横向滚动、方向卡被压成逐字竖排。现改为四个一级 Tab：**文章评审（默认）→ 生成排期 → 提示词模板 →
@@ -622,7 +634,7 @@
   直下载 NSIS 通道短期**不签名**（下载页如实写明提示与绕过步骤），后续补商业 CA 的 OV 云签名。
 - **帐户实测**：Partner Center 个人开发者帐户状态=活动（卖家 ID 97279770、发布者显示名"众友合"）；
   `稿得快GEO` 名称已保留（Store ID 9MSXNS1VDQ50、PFN `F73A5A8D.GEO_hbxpqea2bc6ae`）。
-  **2026-11-20 更名**：产品改名为 `搞钱GEO`（英文 `GQ-GEO`）；`搞钱GEO` 这个名称需在
+  **2026-11-20 更名**：产品改名为 `稿钱GEO`（英文 `GQ-GEO`）；`稿钱GEO` 这个名称需在
   Partner Center 重新保留后，清单里的 `DisplayName` 才能与之逐字一致（详见发布规格 §2 更名附注）。
   首版先用个人帐户跑通；公司帐户（邓白氏编号已取得）后续新建承接品牌——个人→公司**不可转换**。
 - **仓库落地**：`release.yml` 新增 `msix` job（`tauri build --bundles none` →

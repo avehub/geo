@@ -185,7 +185,7 @@ const kb = {
 
   export: {
     docTitle: '品牌知识库',
-    docNote: '由搞钱GEO客户端导出；待审核条目不含在本文件内。',
+    docNote: '由稿钱GEO客户端导出；待审核条目不含在本文件内。',
     markdownTitle: 'Markdown 知识册',
     markdownHint: '给内容团队直接读的版本',
     jsonTitle: 'JSON 知识包',

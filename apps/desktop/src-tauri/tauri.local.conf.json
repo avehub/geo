@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "搞钱GEO-local",
+  "productName": "稿钱GEO-local",
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "搞钱GEO · LOCAL（本地数据面）",
+        "title": "稿钱GEO · LOCAL（本地数据面）",
         "width": 1280,
         "height": 800,
         "minWidth": 1024,

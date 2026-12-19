@@ -1,4 +1,4 @@
-//! 搞钱GEO客户端桌面壳。
+//! 稿钱GEO客户端桌面壳。
 //!
 //! 分层：`ipc` 只做 Tauri 命令与 DTO 转换，`services` 负责编排（不依赖 `tauri::*`，
 //! 因此集成测试可以直接构造 service 调用，无需启动 WebView）。

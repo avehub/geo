@@ -296,7 +296,7 @@ const site = {
     disabledHint: '按上面的筛选口径（审核通过 / 已发布），当前一条可用的补丁都没有。',
     llmsTxtNote: 'llms.txt 目前主要被开发者工具与部分检索层读取；消费级 AI 助手未必读取它，所以 robots.txt 放行与服务端可见的正文同样重要。',
     bundleTitle: '站点整改交接单',
-    bundleDisclaimer: '本交接单由搞钱GEO客户端生成。所列改动均需在客户确认后执行；执行完成请回填日期与负责人，并保留改动前后的截图。',
+    bundleDisclaimer: '本交接单由稿钱GEO客户端生成。所列改动均需在客户确认后执行；执行完成请回填日期与负责人，并保留改动前后的截图。',
     bundleCount: '共 {{total}} 条待执行改动。',
     bundleTarget: '落点页面',
     bundleKind: '补丁类型',

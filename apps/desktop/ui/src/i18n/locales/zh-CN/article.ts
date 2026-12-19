@@ -267,7 +267,7 @@ const article = {
     markdownTitle: '导出 Markdown 文章册',
     markdownHint: '给内容团队直接读的版本；只有已通过评审的文章会被收录。',
     docTitle: '生成文章册',
-    docNote: '由搞钱GEO客户端导出；待审核与已打回的文章不含在本文件内。',
+    docNote: '由稿钱GEO客户端导出；待审核与已打回的文章不含在本文件内。',
     /** 每一篇末尾那行元信息（`api/article-compose.ts` 用）。 */
     metaLine: '生成于 {{time}} · {{words}} 字',
   },

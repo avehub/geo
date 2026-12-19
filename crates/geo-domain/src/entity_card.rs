@@ -552,7 +552,7 @@ mod tests {
 
     fn full_fields() -> EntityFields {
         EntityFields {
-            standard_name: "搞钱GEO".to_string(),
+            standard_name: "稿钱GEO".to_string(),
             aliases: vec!["GQ".to_string()],
             founded_year: Some(2016),
             qualifications: vec!["ISO9001".to_string()],
@@ -794,7 +794,7 @@ mod tests {
     #[test]
     fn fields_from_draft_maps_wizard_input() {
         let fields = fields_from_draft(
-            "搞钱GEO",
+            "稿钱GEO",
             &["GQ".to_string()],
             Some("华东"),
             vec![ProductSpec {
@@ -805,7 +805,7 @@ mod tests {
             Some("全国"),
             Some("https://www.gaodekuai.com"),
         );
-        assert_eq!(fields.standard_name, "搞钱GEO");
+        assert_eq!(fields.standard_name, "稿钱GEO");
         assert_eq!(fields.service_regions, vec!["华东", "全国"]);
         assert_eq!(fields.products.len(), 1);
         assert!(fields.contact.is_some());

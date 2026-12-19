@@ -63,7 +63,7 @@ esac
 APP_DIR="$ROOT/apps/desktop"
 TAURI_BIN="$APP_DIR/ui/node_modules/.bin/tauri"
 CONF="$APP_DIR/src-tauri/tauri.dev.conf.json"
-APP="$ROOT/target/release/bundle/macos/搞钱GEO-dev.app"
+APP="$ROOT/target/release/bundle/macos/稿钱GEO-dev.app"
 BIN="$APP/Contents/MacOS/geo-desktop"
 
 if (( DRY_RUN )); then
@@ -102,10 +102,10 @@ else
   exit 1
 fi
 BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist" 2>/dev/null || true)"
-if [[ "$BUNDLE_NAME" == *"搞钱GEO-dev"* ]]; then
-  echo "  ✅ 产物已套用 tauri.dev.conf.json（CFBundleName=搞钱GEO-dev）"
+if [[ "$BUNDLE_NAME" == *"稿钱GEO-dev"* ]]; then
+  echo "  ✅ 产物已套用 tauri.dev.conf.json（CFBundleName=稿钱GEO-dev）"
 else
-  echo "  ❌ 产物没有套用 DEV 配置（CFBundleName 不是 搞钱GEO-dev）" >&2
+  echo "  ❌ 产物没有套用 DEV 配置（CFBundleName 不是 稿钱GEO-dev）" >&2
   exit 1
 fi
 echo "[build-dev] 🔴 本产物是**非生产**构建：不得上传到生产 /releases/，不得进正式发布渠道。"

@@ -3,7 +3,7 @@ import type { ResourceBundle } from '../../resources';
 /**
  * 跨页面复用的通用动作与兜底文案。键集由 zh-CN 侧钉死（R-G）。
  *
- * `appName` 两岸统一为 `搞钱GEO`（2026-12-02 产品裁定：应用名称不再保留英文别名 `GQ-GEO`）。
+ * `appName` 两岸统一为 `稿钱GEO`（2026-12-02 产品裁定：应用名称不再保留英文别名 `GQ-GEO`）。
  * 两岸值相同，但 R-G 那条运行期断言只比较键路径集合、不比较值，因此仍然成立。
  */
 const common: ResourceBundle['common'] = {
@@ -28,7 +28,7 @@ const common: ResourceBundle['common'] = {
   loading: 'Loading…',
   unknownError: 'Something went wrong. Please try again later.',
 
-  appName: '搞钱GEO',
+  appName: '稿钱GEO',
   tagline: 'Generative Engine Optimization · local-first',
 
   edit: 'Edit',

@@ -100,8 +100,8 @@ mod tests {
             "INSERT INTO projects (id, name, brand_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(project_id)
-        .bind("搞钱GEO")
-        .bind("搞钱GEO")
+        .bind("稿钱GEO")
+        .bind("稿钱GEO")
         .bind(TS)
         .bind(TS)
         .execute(pool)

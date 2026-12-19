@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "搞钱GEO-dev",
+  "productName": "稿钱GEO-dev",
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "搞钱GEO · DEV（非生产构建）",
+        "title": "稿钱GEO · DEV（非生产构建）",
         "width": 1280,
         "height": 800,
         "minWidth": 1024,

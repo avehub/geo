@@ -38,7 +38,7 @@ grep -qF "ui/node_modules/.bin/tauri build --config" <<<"$OUT" \
   || fail "dry-run 未使用 apps/desktop/ui 下真实存在的 tauri CLI"
 grep -qF -- "--bundles app" <<<"$OUT" \
   || fail "dry-run 未限定 --bundles app（dev 不需要 dmg/公证链）"
-grep -qF "target/release/bundle/macos/搞钱GEO-dev.app" <<<"$OUT" \
+grep -qF "target/release/bundle/macos/稿钱GEO-dev.app" <<<"$OUT" \
   || fail "dry-run 的产物路径不对（workspace target 在仓库根，不在 src-tauri/target）"
 grep -qF "Contents/MacOS/geo-desktop" <<<"$OUT" \
   || fail "dry-run 的构建后自检二进制路径不对"

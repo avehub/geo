@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  开发构建（scripts/dev-sign.sh）专用 entitlements。
+  只放调试所需的最小项：固定 Developer ID 签名后仍能 attach lldb / Instruments。
+  不放任何沙盒或 keychain-access-groups —— 后者需要 provisioned profile，
+  见 docs/superpowers/specs/2026-12-18-startup-credential-access-design.md §6.1。
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.get-task-allow</key>
+  <true/>
+</dict>
+</plist>

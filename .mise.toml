@@ -24,13 +24,23 @@ description = "安装前端依赖"
 run = "pnpm --dir apps/desktop/ui install --frozen-lockfile=false"
 
 [tasks.dev]
-description = "启动 Tauri 开发窗口（原生 macOS 窗口）"
+description = "启动 Tauri 开发窗口（固定 Developer ID 签名，重编后不再弹钥匙串授权框）"
 # tauri CLI 只在「当前目录及其子目录」里找 tauri.conf.json。配置在
 # apps/desktop/src-tauri/、前端在 apps/desktop/ui/，两者是兄弟目录，
 # 所以必须以 apps/desktop 为工作目录；在 ui/ 里跑会直接 panic
 # （"Couldn't recognize the current folder as a Tauri project"）。
+#
+# --runner：tauri 默认用 cargo 跑编译产物；这里换成 scripts/dev-run.sh，
+# 把 `cargo run` 拆成「cargo build → 固定 Developer ID 签名 → 启动」。
+# 否则每次重编都会生成新的 ad-hoc cdhash，钥匙串条目 ACL 失效，
+# 首读 Key 必弹「输入登录密码」。规格见
+# docs/superpowers/specs/2026-12-18-startup-credential-access-design.md §7。
 dir = "apps/desktop"
-run = "./ui/node_modules/.bin/tauri dev"
+run = './ui/node_modules/.bin/tauri dev --runner "$(cd ../.. && pwd)/scripts/dev-run.sh"'
+
+[tasks."dev:sign"]
+description = "给已建好的 debug 二进制补固定签名（用法：mise run dev:sign，或 -- <二进制路径>）"
+run = "scripts/dev-sign.sh ${@:-target/debug/geo-desktop}"
 
 [tasks.web]
 description = "只启动前端 Vite（浏览器调试用）"
@@ -53,6 +63,7 @@ run = [
   "scripts/tests/version.test.sh",
   "scripts/tests/msix-manifest.test.sh",
   "scripts/tests/release-dmg.test.sh",
+  "scripts/tests/dev-sign.test.sh",
   # 🔴 生产浏览器提取 JS 的离线测试：那段脚本只在真实浏览器里跑（需要登录百度站长），
   #    线下只能靠假 DOM 跑真实源码，至少把"el-table 表头/表体分处两个 table"这条钉住。
   "node scripts/tests/browser-extract.test.mjs",

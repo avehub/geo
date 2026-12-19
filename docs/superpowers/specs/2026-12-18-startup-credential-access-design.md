@@ -87,3 +87,52 @@ API Key / OAuth token，就会弹「输入登录密码以允许访问钥匙串�
 当前没有「拉取 GSC/Bing 数据」的独立 IPC 命令：`search_board` 只读库、`search_source_test`
 只做自检。现在用 30 分钟缓存重试替代（冷缓存 / 失败后每 30 分钟再试，首次成功后回到 24 小时）。
 真要做按需刷新，先走命令契约评审，不顺手新增命令。
+
+## 7. 开发构建固定签名（P0，2026-12-19 已落地）
+
+§1–§5 把「启动后台任务解密」这条路径清干净了；但**用户主动动作**（点生成 / 测试连接 /
+保存 Key）仍要解密，而 `tauri dev` 的二进制是 linker 的 ad-hoc 签名，cdhash 每次重编都变，
+钥匙串条目 ACL / partition 绑定的是**创建它那次构建**的身份 → 重编后第一次 `get` 必弹
+「输入登录密码以允许访问钥匙串」。只靠代码改不动这一层，必须让开发二进制拥有**跨重编不变**
+的代码身份。
+
+### 7.1 做法
+
+- `scripts/dev-sign.sh <binary>`：用本机 Developer ID 重签，固定
+  `--identifier com.gaodekuai.geo.dev`、`--entitlements apps/desktop/src-tauri/dev.entitlements`
+  （只含 `com.apple.security.get-task-allow`，供调试 attach）、`--timestamp=none`（离线可签）。
+  指定要求因此变成
+  `identifier "com.gaodekuai.geo.dev" and anchor apple generic and certificate leaf[subject.OU] = "<TEAM>"`
+  —— 与 cdhash 无关，重编多少次都不变。
+- `scripts/dev-run.sh`：作为 `tauri dev --runner` 的 cargo 替身。tauri CLI 调用形如
+  `<runner> run --no-default-features --color always -- <应用参数>`，本脚本拆成
+  **cargo build → dev-sign → exec 二进制**，应用参数原样透传；Rust 改动由 tauri 的 watcher
+  杀掉旧进程再调一次 runner，所以重编循环里不会漏签。
+- `.mise.toml`：`mise run dev` 改为 `tauri dev --runner <repo>/scripts/dev-run.sh`；
+  另加 `mise run dev:sign`（给已有二进制补签，`-- <path>` 可指别的产物）。
+- 身份解析：`GEO_DEV_SIGN_IDENTITY`（完整名）→ `security find-identity -v -p codesigning`
+  的第一条 `Developer ID Application`。**都没有就拒绝**（退出码 3）；只有显式
+  `GEO_DEV_ALLOW_ADHOC=1` 才退回 ad-hoc，并在 stderr 明说「首读仍可能弹框」——ad-hoc
+  正是本节要消掉的弹框来源，不允许静默降级。
+- 幂等：`codesign --verify` 通过且 `codesign -dv` 的 `Authority=` 与应用身份一致时跳过重签
+  （watch 循环里 cargo 没重编就不必白签 100MB+）。
+
+### 7.2 一次性代价（不是 bug）
+
+1. **codesign 首次使用私钥**：钥匙串会弹一次「codesign 想要访问密钥 developer-id」，
+   输一次登录密码并点**始终允许**，之后永久静默。
+2. **切换身份后的旧条目**：从 ad-hoc 切到固定身份，`com.gaodekuai.geo.dev` 下的旧条目
+   ACL 不认新身份，首读仍会弹一次（或读到 `keychain_busy`）。设置页把 Key 重存一次即可，
+   之后重编多少次都不再弹。
+
+### 7.3 边界
+
+- 只覆盖 `mise run dev`（含 `--no-watch`）；直接 `pnpm tauri dev` / IDE 里跑仍是 ad-hoc。
+- 不影响发布产物：`tauri build` 的 .app 由发布流水线用 Developer ID + 公证签名（§7 之外的规格），
+  本来就是稳定身份。
+- 与 §6.1 的关系：本节是**开发机**的缓解（ACL 命中）；Data Protection Keychain 是**更强**的
+  根治（条目与二进制签名解耦），仍按 §6.1 的 spike 验收，两者不互相替代。
+- 守卫：`scripts/tests/dev-sign.test.sh`（并入 `mise run test`）用 stub 的
+  `security` / `codesign` / `cargo` 跑真实脚本，钉住身份解析、codesign 入参、
+  已签名跳过、拒绝静默 ad-hoc、`build → sign → run` 顺序与参数切分。
+

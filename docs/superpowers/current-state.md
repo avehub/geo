@@ -50,6 +50,17 @@
 > `keychain-access-groups` entitlement，本仓库当前（非沙盒 + Developer ID 直下载）无法自签验证，
 > 已写成带验收步骤的 spike（规格 §6.1）；GSC/Bing 进页按需刷新受命令面约束，见规格 §6.2。
 
+> **2026-12-19 开发构建固定 Developer ID 签名（无命令变更）**：上一条只清掉了「后台任务解密」，
+> 用户主动动作（生成 / 测试连接 / 保存 Key）在 `mise run dev` 下仍会因 ad-hoc cdhash 每次重编
+> 变化而弹「输入登录密码」。新增 `scripts/dev-sign.sh`（固定 `com.gaodekuai.geo.dev` 标识 +
+> `dev.entitlements` 的 get-task-allow + `--timestamp=none`）与 `scripts/dev-run.sh`
+> （`tauri dev --runner` 的 cargo 替身：build → 签名 → 启动，应用参数原样透传），`mise run dev`
+> 已切到该 runner，另加 `mise run dev:sign` 补签已有二进制。没有 Developer ID 时默认拒绝
+> （退出码 3），只有显式 `GEO_DEV_ALLOW_ADHOC=1` 才退回 ad-hoc。一次性代价：codesign 首次用
+> `developer-id` 私钥要输一次登录密码并「始终允许」；切换身份后旧钥匙串条目要在设置页重存一次 Key。
+> 守卫：`scripts/tests/dev-sign.test.sh`（stub security/codesign/cargo，并入 `mise run test`）。
+> 规格：`docs/superpowers/specs/2026-12-18-startup-credential-access-design.md` §7。
+
 > **2026-12-12 「钥匙串读取失败」与「需要登录」分开报（无命令变更）**：取 Key 的出口原先把
 > `get` 的**任何**错误都记成 `LoginRequired`，于是「Key 在钥匙串里、这一次没读出来」（重编过应用
 > ACL 失效、系统授权框被取消或超时、`keychain_busy`）时，队列写「需要登录 / 去接入」、接入弹窗的
@@ -239,8 +250,10 @@
 
 ### 开发构建的 macOS 钥匙串授权（2026-11-06）
 
-- `tauri dev` 的二进制是 linker-signed ad-hoc（`codesign -dv` 显示 `Signature=adhoc`），
-  cdhash 每次重编都会变；而 Keychain 条目的 ACL 记的是**创建它那次构建**的 cdhash。
+- ~~`tauri dev` 的二进制是 linker-signed ad-hoc（`codesign -dv` 显示 `Signature=adhoc`），
+  cdhash 每次重编都会变~~ → **2026-12-19 起 `mise run dev` 走固定 Developer ID 签名**
+  （`scripts/dev-run.sh` + `scripts/dev-sign.sh`，规格 §7）；直接 `pnpm tauri dev` 仍是 ad-hoc。
+  以下是 ad-hoc 时代的历史记录，保留作原理说明：Keychain 条目的 ACL 记的是**创建它那次构建**的身份。
   旧条目在新构建里走解密路径时，macOS 会弹
   「geo-desktop 想要使用你存储在 com.gaodekuai.geo 中的机密信息」。
 - 🔴 `secret_status` 已改成 `SecretStore::exists`：macOS 用

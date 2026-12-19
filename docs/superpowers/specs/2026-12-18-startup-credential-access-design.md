@@ -18,7 +18,8 @@ API Key / OAuth token，就会弹「输入登录密码以允许访问钥匙串�
    `SecretStore::cached()`。
 2. **用户动作才授权**：只有用户主动点「生成 / 排一轮 / 重跑 / 测试连接 / 保存 Key」
    等动作，才允许 `get` 并触发系统授权框。
-3. **状态查询不解密**：`secret_status` 继续使用 `exists()`（只读元数据）。
+3. **状态查询不解密**：`secret_status` 与站长数据自检的「Bing Key 有没有存」都只用
+   `exists()`（只读元数据），不得为了回答「有没有」去 `get`。
 4. **不绕过系统安全**：不伪造登录、不读取私有后台接口、不把 Key 落盘或入库。
 5. **命令面不变**：复用现有 `secret_*` 与业务命令，不新增 IPC 命令。
 
@@ -55,10 +56,34 @@ API Key / OAuth token，就会弹「输入登录密码以允许访问钥匙串�
   重试仍只读缓存。
 - **文章待办提示**：文章管理页对「已到点但后台在等 Key」的排期给出非阻塞提示，
   可一键切到「生成排期」。
+- **钥匙串故障细分**：`FailureReason` 拆出 `keychain_timeout` / `keychain_busy` /
+  `binary_replaced`，由 `StoreError::Secret` 的 `value` 映射；未知底层失败仍落
+  `keychain_unavailable` 兜底（不把上游原文搬上界面）。行内文案分别给「等授权框处理完再重跑 /
+  别连点 / 重启应用」的修法；采集页横幅、「去接入」入口与 `keychainFailedEngines` 改为按
+  **钥匙串故障族**聚合，新增细分档不会出现「有失败任务、横幅却没有入口」。
+- **Bing 凭据存在性不解密**：站长数据「测试连接」只判断 Bing Key 是否已存，原来调用
+  `get` 解密（值被丢弃）会白弹一次系统授权框；改为 `exists()`，与 GSC 同一口径。
 
 ## 6. 仍未完成
 
-- 生产签名的 Data Protection Keychain / 显式 ACL 评估；这是彻底消除开发构建
-  首次冷读授权框的关键一步，需要 Developer ID、entitlement 与打包链路验证。
-- 取消 / 超时 / 构建替换的独立用户文案（当前仍统一落在 `keychain_unavailable`）。
-- GSC / Bing 进入站长数据页且 stale 时再拉取（当前用 30 分钟重试替代）。
+### 6.1 Data Protection Keychain（外部阻塞：需要 provisioned entitlement）
+
+`kSecUseDataProtectionKeychain` 能彻底绕开「重编后条目 ACL 失效」的授权框，但它要求二进制带
+`keychain-access-groups` entitlement，而这个 entitlement 只能由 provisioning profile 授权。
+本仓库当前是非沙盒、Developer ID 直下载分发，**没有该 profile 的验证条件**——因此不把
+「已切 Data Protection」写成已完成，保留 legacy keychain + `com.gaodekuai.geo.dev` 隔离，
+并把它登记为需要 Apple Developer 账号的 spike。
+
+有账号后的验收步骤（按序，任一步失败即回退，不开部分开关）：
+
+1. 用带 `keychain-access-groups` 的签名测试包（非 ad-hoc），`codesign -d --entitlements -` 确认生效；
+2. `KeyringSecretStore` 的 `exists` / `get` / `set` / `delete` 全部走 Data Protection 路径，
+   逐条验证读写删与「条目不存在」语义不变；
+3. macOS 26.x 上重编签名后的二进制并重启，确认首次冷读不再弹授权框、也不再出现 `keychain_busy`；
+4. 回退方案：legacy keychain + dev service 隔离；生产 service 名 `com.gaodekuai.geo` 不变。
+
+### 6.2 GSC / Bing 进页且 stale 时再拉取（受命令面约束）
+
+当前没有「拉取 GSC/Bing 数据」的独立 IPC 命令：`search_board` 只读库、`search_source_test`
+只做自检。现在用 30 分钟缓存重试替代（冷缓存 / 失败后每 30 分钟再试，首次成功后回到 24 小时）。
+真要做按需刷新，先走命令契约评审，不顺手新增命令。

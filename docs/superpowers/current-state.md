@@ -42,7 +42,13 @@
 > 同日 P1：钥匙串 `get` / `set` / `delete` 改为排队等闸门 + 拿到后重查缓存（并发只解密一次）；
 > debug 构建默认 service 改为 `com.gaodekuai.geo.dev`（可用 `GEO_KEYCHAIN_SERVICE` 覆盖）；
 > GSC/Bing 未成功时 30 分钟重试、首次成功后回 24 小时；文章管理页对已到点排期给非阻塞提示。
-> 仍未完成：生产签名下的 Data Protection Keychain / 显式 ACL，以及取消/超时/构建替换的分型文案。
+> 同日续：`FailureReason` 拆出 `keychain_timeout` / `keychain_busy` / `binary_replaced`
+> （未知仍落 `keychain_unavailable` 兜底），采集页横幅、「去接入」与 `keychainFailedEngines`
+> 按钥匙串故障族聚合，行内文案区分「等授权框 / 别连点 / 重启应用」；站长数据「测试连接」
+> 检查 Bing Key 改用 `exists`（只读元数据），不再为「有没有」解密 Key。
+> 仍未完成：生产签名下的 Data Protection Keychain / 显式 ACL——需要 Apple Developer 账号颁发的
+> `keychain-access-groups` entitlement，本仓库当前（非沙盒 + Developer ID 直下载）无法自签验证，
+> 已写成带验收步骤的 spike（规格 §6.1）；GSC/Bing 进页按需刷新受命令面约束，见规格 §6.2。
 
 > **2026-12-12 「钥匙串读取失败」与「需要登录」分开报（无命令变更）**：取 Key 的出口原先把
 > `get` 的**任何**错误都记成 `LoginRequired`，于是「Key 在钥匙串里、这一次没读出来」（重编过应用

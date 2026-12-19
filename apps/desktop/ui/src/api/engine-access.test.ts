@@ -13,6 +13,7 @@ import {
   ENGINE_ACCESS,
   engineAccessState,
   enginesNeedingSetup,
+  keychainFailedEngines,
   loginRequiredEngines,
   requiredProviders,
   type EngineAccessState,
@@ -131,5 +132,30 @@ describe('loginRequiredEngines', () => {
 
   it('没有登录失败时回空数组', () => {
     expect(loginRequiredEngines([task('metaso', 'failed', 'rate_limited')])).toEqual([]);
+  });
+});
+
+describe('keychainFailedEngines', () => {
+  const task = (engine: EngineId, status: string, reason: string | null) => ({
+    engine,
+    status,
+    failure_reason: reason,
+  });
+
+  it('覆盖钥匙串故障族的全部细分档，不只 keychain_unavailable', () => {
+    expect(
+      keychainFailedEngines([
+        task('kimi', 'failed', 'keychain_timeout'),
+        task('doubao', 'failed', 'keychain_busy'),
+        task('qwen', 'failed', 'binary_replaced'),
+        task('deepseek', 'failed', 'keychain_unavailable'),
+        task('metaso', 'failed', 'login_required'),
+        task('kimi', 'succeeded', null),
+      ]),
+    ).toEqual(['kimi', 'doubao', 'qwen', 'deepseek']);
+  });
+
+  it('没有钥匙串故障时回空数组', () => {
+    expect(keychainFailedEngines([task('metaso', 'failed', 'rate_limited')])).toEqual([]);
   });
 });

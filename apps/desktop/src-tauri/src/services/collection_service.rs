@@ -1242,9 +1242,22 @@ fn browser_login_engine(engine: EngineId) -> Result<(), IpcError> {
 /// 钥匙串取 Key 结果的统一出口（2026-12-12 报障）。
 ///
 /// 🔴 **读失败 ≠ 没配置**：`Err` 是钥匙串这一次没读出来（重编过应用 ACL 失效、授权框被取消
-/// 或超时、`keychain_busy`…），Key 可能好好躺在钥匙串里 ⇒ 回 `KeychainUnavailable`，
+/// 或超时、`keychain_busy`…），Key 可能好好躺在钥匙串里 ⇒ 回钥匙串故障族，
 /// 界面引导「重存 Key / 重启后重跑」；只有「没存 / 存了空白」才是 `LoginRequired`（引导去配置）。
 /// 混成一种就会出现「队列说需要登录、接入弹窗说已接入」的自相矛盾。
+///
+/// `StoreError::Secret` 的原文只在 `value` 里（`params()` 契约）：认识的三档——
+/// `keychain_timeout` / `keychain_busy` / `binary_replaced`——各自成型，行内文案才有
+/// 「等授权框 / 别连点 / 重启应用」的区别；其余一律落 `KeychainUnavailable` 兜底，
+/// 不把底层原文当原因往界面搬。
+fn keychain_failure_reason(value: &str) -> FailureReason {
+    match value {
+        "keychain_timeout" => FailureReason::KeychainTimeout,
+        "keychain_busy" => FailureReason::KeychainBusy,
+        "binary_replaced" => FailureReason::BinaryReplaced,
+        _ => FailureReason::KeychainUnavailable,
+    }
+}
 fn cached_secret_value(value: Option<String>) -> Result<String, FailureReason> {
     value
         .filter(|value| !value.trim().is_empty())
@@ -1257,6 +1270,7 @@ fn secret_value_or_reason(
     match value {
         Ok(Some(key)) if !key.trim().is_empty() => Ok(key),
         Ok(_) => Err(FailureReason::LoginRequired),
+        Err(StoreError::Secret(value)) => Err(keychain_failure_reason(&value)),
         Err(_) => Err(FailureReason::KeychainUnavailable),
     }
 }
@@ -1334,7 +1348,7 @@ mod tests {
     fn secret_value_or_reason_separates_keychain_errors_from_missing_keys() {
         assert_eq!(
             secret_value_or_reason(Err(StoreError::secret("keychain_busy"))),
-            Err(FailureReason::KeychainUnavailable)
+            Err(FailureReason::KeychainBusy)
         );
         assert_eq!(
             secret_value_or_reason(Ok(None)),
@@ -1347,6 +1361,35 @@ mod tests {
         assert_eq!(
             secret_value_or_reason(Ok(Some("sk-live".to_string()))),
             Ok("sk-live".to_string())
+        );
+    }
+
+    /// 钥匙串故障细分：超时 / 正忙 / 二进制被替换各自成型，界面才能给出不同修法；
+    /// 未知的底层失败（线程不可用、IO 等）仍落 `KeychainUnavailable` 兜底，不臆造原因。
+    #[test]
+    fn secret_value_or_reason_splits_keychain_failures() {
+        assert_eq!(
+            secret_value_or_reason(Err(StoreError::secret("keychain_timeout"))),
+            Err(FailureReason::KeychainTimeout)
+        );
+        assert_eq!(
+            secret_value_or_reason(Err(StoreError::secret("binary_replaced"))),
+            Err(FailureReason::BinaryReplaced)
+        );
+        for unknown in [
+            "keychain_thread_closed",
+            "lock_poisoned",
+            "some upstream text",
+        ] {
+            assert_eq!(
+                secret_value_or_reason(Err(StoreError::secret(unknown))),
+                Err(FailureReason::KeychainUnavailable),
+                "{unknown} 不是已知细分档，只能落兜底"
+            );
+        }
+        assert_eq!(
+            secret_value_or_reason(Err(StoreError::Io(std::io::Error::other("disk")))),
+            Err(FailureReason::KeychainUnavailable)
         );
     }
 

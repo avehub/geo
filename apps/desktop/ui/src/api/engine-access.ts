@@ -19,7 +19,7 @@
  * 由 `engineAccessState()` 合并。它也不发请求，纯函数（组件与测试共用）。
  */
 import type { TranslationKey } from '../i18n/resources';
-import type { EngineId } from './types-collection';
+import { isKeychainFailureReason, type EngineId } from './types-collection';
 
 /** 引擎的接入方式：API Key（钥匙串）或浏览器扫码登录。 */
 export type EngineAccessKind = 'api_key' | 'browser_login';
@@ -176,7 +176,18 @@ export function loginRequiredEngines(tasks: readonly LoginFailureTaskLike[]): En
   return failedEnginesByReason(tasks, 'login_required');
 }
 
-/** 因「钥匙串读取失败」失败的引擎（Key 在但读不出：重编 / 授权框取消或超时）。 */
+/**
+ * 因钥匙串故障失败的引擎（Key 在但读不出：重编 / 授权框取消、超时或正忙）。
+ *
+ * 🔴 按**整族**过滤，不是只认 `keychain_unavailable`：细分档（`keychain_timeout` /
+ * `keychain_busy` / `binary_replaced`）的修法与族内一致（重存 Key 或重启后重跑），
+ * 漏认任何一档都会出现「有失败任务、横幅却没有入口」。
+ */
 export function keychainFailedEngines(tasks: readonly LoginFailureTaskLike[]): EngineId[] {
-  return failedEnginesByReason(tasks, 'keychain_unavailable');
+  const engines: EngineId[] = [];
+  for (const task of tasks) {
+    if (task.status !== 'failed' || !isKeychainFailureReason(task.failure_reason)) continue;
+    if (!engines.includes(task.engine)) engines.push(task.engine);
+  }
+  return engines;
 }

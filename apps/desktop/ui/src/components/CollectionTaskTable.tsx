@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ENGINE_ACCESS } from '../api/engine-access';
 import type { CollectionStatus, CollectionTask, EngineId } from '../api/types';
+import { isKeychainFailureReason } from '../api/types-collection';
 import { enumLabel } from '../i18n/enum-label';
 
 /** 状态标签的颜色：成功绿、失败红、进行中蓝、排队与跳过灰。 */
@@ -121,7 +122,7 @@ export default function CollectionTaskTable({
                 {/* 「需要登录」/「钥匙串读取失败」都必须带一个能修的动作：接入弹窗里
                     前者能补 Key，后者有钥匙串错误面板与「重新保存 Key」的修法。 */}
                 {(row.failure_reason === 'login_required' ||
-                  row.failure_reason === 'keychain_unavailable') && (
+                  isKeychainFailureReason(row.failure_reason)) && (
                   <Button
                     type="link"
                     size="small"

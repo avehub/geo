@@ -762,15 +762,17 @@ describe('CollectionPage · 登录失败横幅随接入状态收敛', () => {
 });
 
 describe('CollectionPage · 钥匙串读取失败 ≠ 需要登录（2026-12-12 报障）', () => {
-  /** 第 3 轮（行动后复测）里造一条 deepseek「钥匙串读取失败」；该轮没有别的 login_required 失败。 */
-  function pushKeychainFailedTask(): void {
+  /** 第 3 轮（行动后复测）里造一条 deepseek 钥匙串故障；该轮没有别的 login_required 失败。 */
+  function pushKeychainFailedTask(
+    reason: NonNullable<CollectionTask['failure_reason']> = 'keychain_unavailable',
+  ): void {
     getDemoDb().collectionTasks.push({
       ...structuredClone(SEED_COLLECTION_TASKS[0]),
-      id: 'demo-task-keychain-001',
+      id: `demo-task-keychain-${reason}`,
       round_id: SEED_RETEST_ROUND_ID,
       engine: 'deepseek',
       status: 'failed',
-      failure_reason: 'keychain_unavailable',
+      failure_reason: reason,
       attempt: 2,
       record_id: null,
     });
@@ -801,6 +803,21 @@ describe('CollectionPage · 钥匙串读取失败 ≠ 需要登录（2026-12-12 
     expect(row, '钥匙串失败的那一行没渲染出来').toBeDefined();
     await user.click(within(row as HTMLElement).getByRole('button', { name: '去接入' }));
     // 断言弹窗本体（intro 文案只在弹窗里）：页头与横幅上也有「引擎接入」按钮文本。
+    expect(await screen.findByText(/采集前先完成各引擎的接入/)).toBeInTheDocument();
+  });
+
+  it('细分原因（读取超时）同样聚合进横幅、行内带专属文案与「去接入」入口', async () => {
+    pushKeychainFailedTask('keychain_timeout');
+    const user = userEvent.setup();
+    renderPage();
+    await openRetestRound(user);
+
+    expect(await screen.findByText(/有 1 条任务因「钥匙串读取失败」失败/)).toBeInTheDocument();
+    const row = taskRowOf(SEED_COLLECTION_TASKS[0].prompt_text);
+    expect(row, '钥匙串失败的那一行没渲染出来').toBeDefined();
+    // 行内用细分文案，不是笼统的「钥匙串读取失败」——用户才知道是授权框超时、可以重跑。
+    expect(within(row as HTMLElement).getByText('钥匙串读取超时')).toBeInTheDocument();
+    await user.click(within(row as HTMLElement).getByRole('button', { name: '去接入' }));
     expect(await screen.findByText(/采集前先完成各引擎的接入/)).toBeInTheDocument();
   });
 

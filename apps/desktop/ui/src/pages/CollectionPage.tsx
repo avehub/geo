@@ -35,6 +35,7 @@ import type {
   RecordFilter,
   UsageRow,
 } from '../api/types';
+import { isKeychainFailureReason } from '../api/types-collection';
 import CollectionMatrix from '../components/CollectionMatrix';
 import CollectionTaskTable from '../components/CollectionTaskTable';
 import EngineAccessModal from '../components/EngineAccessModal';
@@ -192,7 +193,7 @@ export default function CollectionPage() {
   // 或超时）。它**不吃**「引擎已接入就收起」那套收敛——接入状态明明是已接入，收掉等于谎报；
   // 修法是到接入弹窗里重存一次 Key（重建本机授权）或重启应用，所以横幅常驻到任务重跑成功。
   const keychainFailed = tasks.filter(
-    (task) => task.status === 'failed' && task.failure_reason === 'keychain_unavailable',
+    (task) => task.status === 'failed' && isKeychainFailureReason(task.failure_reason),
   );
   const keychainFailedEnginesList = keychainFailedEngines(keychainFailed);
 

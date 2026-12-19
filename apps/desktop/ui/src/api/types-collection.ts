@@ -92,6 +92,9 @@ export type FailureReason =
   | 'blocked'
   | 'login_required'
   | 'keychain_unavailable'
+  | 'keychain_timeout'
+  | 'keychain_busy'
+  | 'binary_replaced'
   | 'empty_answer'
   | 'transport';
 
@@ -101,9 +104,32 @@ export const FAILURE_REASON_VALUES = [
   'blocked',
   'login_required',
   'keychain_unavailable',
+  'keychain_timeout',
+  'keychain_busy',
+  'binary_replaced',
   'empty_answer',
   'transport',
 ] as const satisfies readonly FailureReason[];
+
+/**
+ * 钥匙串故障族（`FailureReason` 里与「Key 在钥匙串里但这次没读出来」有关的全部取值）。
+ *
+ * 与 `login_required` 刻意分开：那是「没配」，这些是「配了但读不出」。族内细分档
+ * （超时 / 正忙 / 二进制被替换）只影响**行内原因文案与修法提示**；页面横幅、「去接入」
+ * 入口、引擎列表都按**整族**聚合，新增细分档时必须同步这张表，不能只认
+ * `keychain_unavailable`——那会让新原因的行没有可修的动作，正是 2026-12-18 复审担心的漏洞。
+ */
+export const KEYCHAIN_FAILURE_REASONS = [
+  'keychain_unavailable',
+  'keychain_timeout',
+  'keychain_busy',
+  'binary_replaced',
+] as const satisfies readonly FailureReason[];
+
+/** 这条失败原因是否属于钥匙串故障族（`null` / 未知值都不算）。 */
+export function isKeychainFailureReason(reason: string | null | undefined): boolean {
+  return reason != null && (KEYCHAIN_FAILURE_REASONS as readonly string[]).includes(reason);
+}
 
 /**
  * 引用来源类型（M4 的自动归类口径，产品定义 §3.6）。

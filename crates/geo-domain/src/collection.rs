@@ -77,7 +77,19 @@ pub enum FailureReason {
     /// 与 `LoginRequired` 刻意分开：后者是「没配 Key」，界面上引导去配置；前者是
     /// 「配了但读不出」，界面上引导重存 Key / 重启应用。混在一起会出现「队列说需要登录、
     /// 接入弹窗说已接入」的自相矛盾。
+    ///
+    /// 它是钥匙串故障族的**兜底档**（未知失败 / 线程不可用），细分档见下面三个：
+    /// 界面处置是同一套（横幅 + 「去接入」重存 / 重启），只是行内原因文案不同。
     KeychainUnavailable,
+    /// 钥匙串调用超时：系统授权框一直没被处理（或被系统收起）。
+    /// 修法：重新走一次用户动作 / 重存 Key，而不是以为没配置。
+    KeychainTimeout,
+    /// 钥匙串正被另一个调用占用（通常是另一个授权框还开着）。
+    /// 修法：等上一次授权结束再「重跑」，不要连点。
+    KeychainBusy,
+    /// 进程运行期间二进制在磁盘上被替换（`tauri dev` 重编）：继续解密只会弹无效授权框。
+    /// 修法：重启应用。
+    BinaryReplaced,
     EmptyAnswer,
     Transport,
 }
@@ -253,4 +265,29 @@ pub struct CollectionRoundDetail {
     pub round: CollectionRound,
     pub engines: Vec<EngineRun>,
     pub tasks: Vec<CollectionTask>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FailureReason;
+
+    /// 失败原因是**进数据库、进 IPC、进前端词典**的稳定记号：改 serde 形状会让历史任务行
+    /// 显示不出原因、前端 `FailureReason` union 失配。钥匙串故障细分变体时一并钉住线格式。
+    #[test]
+    fn failure_reason_wire_names_are_stable() {
+        let cases = [
+            (FailureReason::KeychainUnavailable, "keychain_unavailable"),
+            (FailureReason::KeychainTimeout, "keychain_timeout"),
+            (FailureReason::KeychainBusy, "keychain_busy"),
+            (FailureReason::BinaryReplaced, "binary_replaced"),
+        ];
+        for (reason, wire) in cases {
+            let encoded = serde_json::to_string(&reason).unwrap();
+            assert_eq!(encoded, format!("\"{wire}\""));
+            assert_eq!(
+                serde_json::from_str::<FailureReason>(&encoded).unwrap(),
+                reason
+            );
+        }
+    }
 }

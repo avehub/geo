@@ -94,6 +94,9 @@ const collection = {
     blocked: '被拦截',
     login_required: '需要登录',
     keychain_unavailable: '钥匙串读取失败',
+    keychain_timeout: '钥匙串读取超时',
+    keychain_busy: '钥匙串正忙',
+    binary_replaced: '应用已重编，需重启',
     empty_answer: '空回答',
     transport: '传输错误',
   },
@@ -265,7 +268,8 @@ const collection = {
     keychainFailedTitle: '有 {{count}} 条任务因「钥匙串读取失败」失败',
     keychainFailedDesc:
       'Key 通常还在钥匙串里，只是这一次没读出来：重编过应用、系统授权框被取消或超时都会这样。' +
-      '到「引擎接入」里重新保存一次 Key（重建本机授权），或重启应用后点「重跑」即可。',
+      '到「引擎接入」里重新保存一次 Key（重建本机授权），或重启应用后点「重跑」即可；' +
+      '原因写着「钥匙串正忙」时不用重存，等上一次系统授权框处理完再「重跑」即可。',
     keychainFailedEngines: '涉及的引擎：{{engines}}',
     notes: {
       doubao: '使用「火山方舟（豆包）」的 API Key；搜索与回答共用同一把 Key。',

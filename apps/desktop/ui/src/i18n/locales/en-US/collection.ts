@@ -87,6 +87,9 @@ const collection: ResourceBundle['collection'] = {
     blocked: 'Blocked',
     login_required: 'Login required',
     keychain_unavailable: 'Keychain read failed',
+    keychain_timeout: 'Keychain read timed out',
+    keychain_busy: 'Keychain busy',
+    binary_replaced: 'App rebuilt, restart needed',
     empty_answer: 'Empty answer',
     transport: 'Transport error',
   },
@@ -259,7 +262,8 @@ const collection: ResourceBundle['collection'] = {
     keychainFailedDesc:
       'The Key is usually still in the keychain; this run simply could not read it — ' +
       'recompiling the app, or a cancelled or timed-out system authorization dialog, both cause it. ' +
-      'Re-save the Key in Engine access to rebuild local authorization, or restart the app and retry.',
+      'Re-save the Key in Engine access to rebuild local authorization, or restart the app and retry. ' +
+      'If the reason says "Keychain busy", no re-save is needed — wait for the previous system dialog and retry.',
     keychainFailedEngines: 'Engines involved: {{engines}}',
     notes: {
       doubao: 'Uses the Volcengine Ark (Doubao) API key; search and answers share the same key.',

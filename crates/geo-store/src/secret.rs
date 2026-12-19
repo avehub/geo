@@ -17,6 +17,35 @@ use crate::error::StoreError;
 /// 默认钥匙串 service 名，与应用 `identifier` 保持一致。
 pub const DEFAULT_SERVICE: &str = "com.gaodekuai.geo";
 
+/// 开发构建专用 service：避免 `tauri dev` 的 Key 与生产条目混在一起。
+///
+/// ad-hoc 签名每次重编都会让 cdhash 变化，开发机仍可能在**首次冷读**时弹一次
+/// 系统授权框；但把条目录在独立 service 下，至少不会污染生产钥匙串，也便于
+/// 单独清理 `com.gaodekuai.geo.dev` 的旧条目。
+pub const DEV_SERVICE: &str = "com.gaodekuai.geo.dev";
+
+/// 解析实际使用的 service：显式 `GEO_KEYCHAIN_SERVICE` 优先；
+/// 否则 debug 构建用 [`DEV_SERVICE`]，release 用 [`DEFAULT_SERVICE`]。
+fn resolve_service_name(debug: bool, override_value: Option<&str>) -> String {
+    if let Some(value) = override_value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return value.to_string();
+    }
+    if debug {
+        DEV_SERVICE.to_string()
+    } else {
+        DEFAULT_SERVICE.to_string()
+    }
+}
+
+/// 当前进程应使用的钥匙串 service。
+pub fn default_service_name() -> String {
+    let override_value = std::env::var("GEO_KEYCHAIN_SERVICE").ok();
+    resolve_service_name(cfg!(debug_assertions), override_value.as_deref())
+}
+
 /// `secret_ref` 的 scheme。
 const REF_SCHEME: &str = "keyring://";
 
@@ -250,9 +279,9 @@ impl KeyringSecretStore {
         Ok(())
     }
 
-    /// 用应用默认 service 名构造。
+    /// 用应用默认 service 名构造（debug 构建自动落到 [`DEV_SERVICE`]）。
     pub fn with_default_service() -> Self {
-        Self::new(DEFAULT_SERVICE)
+        Self::new(default_service_name())
     }
 
     pub fn service(&self) -> &str {
@@ -662,6 +691,21 @@ mod tests {
     fn secret_ref_shape_is_stable() {
         assert_eq!(secret_ref("llm", "deepseek"), "keyring://llm/deepseek");
         assert_eq!(secret_ref("llm", "moonshot"), "keyring://llm/moonshot");
+    }
+
+    #[test]
+    fn service_name_isolates_debug_builds_and_honors_override() {
+        assert_eq!(resolve_service_name(true, None), DEV_SERVICE);
+        assert_eq!(resolve_service_name(false, None), DEFAULT_SERVICE);
+        assert_eq!(
+            resolve_service_name(true, Some("  com.example.custom  ")),
+            "com.example.custom"
+        );
+        assert_eq!(
+            resolve_service_name(true, Some("   ")),
+            DEV_SERVICE,
+            "空白覆盖值不得把 service 变成空串"
+        );
     }
 
     #[test]

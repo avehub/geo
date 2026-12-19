@@ -1,14 +1,5 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "//": [
-    "🔴 非生产构建的**叠加配置**：pnpm tauri build --config src-tauri/tauri.dev.conf.json",
-    "Tauri 2 会把它深合并进 tauri.conf.json（数组整体替换），所以生产配置文件保持干净。",
-    "三处必须与注入的环境变量成套（见 scripts/build-dev.sh）：",
-    "  ① productName / windows[].title 带 DEV 标识 —— 用户/QA 一眼能认出这不是正式包",
-    "  ② plugins.updater.endpoints 指向非生产数据面（否则测试包会去生产检查更新）",
-    "  ③ GDK_DATA_BASE_URL 与之同源（remote_service.rs 的编译期端点）",
-    "🔴 这里**不放**任何密钥；内容公钥由构建期环境变量注入。"
-  ],
   "productName": "搞钱GEO-dev",
   "app": {
     "windows": [
@@ -30,5 +21,8 @@
         "https://geo-api-dev.gaodekuai.com/client/v1/releases/latest.json"
       ]
     }
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false
   }
 }

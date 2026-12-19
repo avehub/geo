@@ -30,6 +30,8 @@ jobs:
           docker compose config --quiet
           bash -n scripts/record-fixtures.sh
           python3 -c "import ast,sys; ast.parse(open('scripts/make-icon.py').read())"
+          # 非生产构建链（配置纯 JSON / dry-run 路径 / 不用 | grep -q）
+          bash scripts/tests/build-dev.test.sh
 
       # 🔴 远程契约快照（contracts/remote/）自洽性门禁。
       #    客户端把 schema include_str! 编译进二进制，这份 vendor 快照就是

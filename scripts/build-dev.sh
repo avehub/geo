@@ -11,6 +11,11 @@
 #    运行期可改端点 == 用户的包能被重定向到任意服务器。所以这里没有任何
 #    运行期覆盖入口（不读 env、不读配置文件、不提供 UI 开关）。
 #
+# 🔴 tauri.dev.conf.json 必须是**纯 JSON**：Tauri 2 的配置 schema 对未知顶层键
+#    直接拒收 —— 早期用 `"//": [...]` 写注释会报
+#    `Additional properties are not allowed ('//' was unexpected)`。
+#    说明文字一律放本脚本 / docs，不要写回配置文件。
+#
 # 🔴 关于 https 与证书（实测结论，别踩）：客户端的 reqwest 用 `webpki-roots`
 #    （Cargo.toml），**只信 Mozilla 公信根、不读系统信任库** → mkcert / 自签证书
 #    的本机 https 端点它根本不认。所以：
@@ -23,9 +28,17 @@
 # 用法：
 #   GDK_CONTENT_PUBLIC_KEY="RWS…" bash scripts/build-dev.sh
 #   # 可选：GDK_DATA_BASE_URL=… 覆盖端点；GDK_PROD_CONTENT_PUBLIC_KEY=… 开启成对性自检
+#   bash scripts/build-dev.sh --dry-run   # 只打印将执行的命令与产物路径（脚本测试用）
 # ============================================================================
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+DRY_RUN=0
+case "${1:-}" in
+  --dry-run) DRY_RUN=1 ;;
+  "") ;;
+  *) echo "用法：bash scripts/build-dev.sh [--dry-run]" >&2; exit 2 ;;
+esac
 
 : "${GDK_CONTENT_PUBLIC_KEY:?🔴 必须显式传入非生产环境的内容签名公钥（与 GDK_DATA_BASE_URL 成套）}"
 export GDK_DATA_BASE_URL="${GDK_DATA_BASE_URL:-https://geo-api-dev.gaodekuai.com/client/v1}"
@@ -44,23 +57,55 @@ case "$GDK_DATA_BASE_URL" in
     exit 2 ;;
 esac
 
-cd "$ROOT/apps/desktop"
-pnpm tauri build --config src-tauri/tauri.dev.conf.json
+# 🔴 真实布局：cargo workspace 的 target 在**仓库根**；tauri CLI 在 apps/desktop/ui 的
+#    node_modules 里，而 cwd 必须是 apps/desktop（CLI 只在 cwd 下找 src-tauri/）。
+#    以前这里写的是 `cd apps/desktop && pnpm tauri build` —— 那里没有 package.json，必挂。
+APP_DIR="$ROOT/apps/desktop"
+TAURI_BIN="$APP_DIR/ui/node_modules/.bin/tauri"
+CONF="$APP_DIR/src-tauri/tauri.dev.conf.json"
+APP="$ROOT/target/release/bundle/macos/搞钱GEO-dev.app"
+BIN="$APP/Contents/MacOS/geo-desktop"
+
+if (( DRY_RUN )); then
+  echo "[dry-run] cwd=$APP_DIR"
+  echo "[dry-run] $TAURI_BIN build --config $CONF --bundles app"
+  echo "[dry-run] expected app: $APP"
+  echo "[dry-run] self-check bin: $BIN"
+  exit 0
+fi
+
+[[ -x "$TAURI_BIN" ]] || {
+  echo "🔴 找不到 tauri CLI：$TAURI_BIN（先在 apps/desktop/ui 下 pnpm install）" >&2
+  exit 2
+}
+
+(cd "$APP_DIR" && "$TAURI_BIN" build --config "$CONF" --bundles app)
 
 # ---------- 构建后自检：注入是否真的生效 ----------
 # 🔴 不能反过来断言"产物里 0 处生产域名"：PROD_BASE_URL 常量**必须**留在二进制里，
 #    它是成对性自检的比对基准（endpoint_key_pairing 要用它判 host）。
 #    所以这里做的是**正向**断言：注入的端点确实进了产物。
 echo "[build-dev] 构建后自检"
-BIN="$(find "$ROOT/apps/desktop/src-tauri/target/release/bundle" -type f \( -name '搞钱GEO-dev' -o -name '*.app' \) 2>/dev/null | head -1 || true)"
-TARGET_BIN="${BIN:-$ROOT/apps/desktop/src-tauri/target/release/geo-desktop}"
-if [[ -e "$TARGET_BIN" ]]; then
-  if strings "$TARGET_BIN" 2>/dev/null | grep -q "geo-api-dev.gaodekuai.com"; then
-    echo "  ✅ 产物内含注入的 dev 端点（编译期绑定生效）"
-  else
-    echo "  ⚠️  产物内没找到 dev 端点字符串 —— 请确认构建确实带上了 GDK_DATA_BASE_URL"
-  fi
+if [[ ! -x "$BIN" ]]; then
+  echo "  ❌ 未找到产物：$BIN" >&2
+  exit 1
+fi
+# 🔴 不要写成 `strings ... | grep -q`：本脚本开了 pipefail，grep -q 命中后提前退出，
+#    上游 strings 收到 SIGPIPE(141)，整条管道被判失败 → 产物明明有端点却报"没找到"。
+TMP_STRINGS="$(mktemp)"
+trap 'rm -f "$TMP_STRINGS"' EXIT
+strings "$BIN" >"$TMP_STRINGS" 2>/dev/null || true
+if grep -qF -- "$GDK_DATA_BASE_URL" "$TMP_STRINGS"; then
+  echo "  ✅ 产物内含注入的端点：$GDK_DATA_BASE_URL"
 else
-  echo "  ⏭  未找到可执行产物，跳过 strings 自检（$TARGET_BIN）"
+  echo "  ❌ 产物内没找到注入的端点：$GDK_DATA_BASE_URL" >&2
+  exit 1
+fi
+BUNDLE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+if [[ "$BUNDLE_NAME" == *"搞钱GEO-dev"* ]]; then
+  echo "  ✅ 产物已套用 tauri.dev.conf.json（CFBundleName=搞钱GEO-dev）"
+else
+  echo "  ❌ 产物没有套用 DEV 配置（CFBundleName 不是 搞钱GEO-dev）" >&2
+  exit 1
 fi
 echo "[build-dev] 🔴 本产物是**非生产**构建：不得上传到生产 /releases/，不得进正式发布渠道。"

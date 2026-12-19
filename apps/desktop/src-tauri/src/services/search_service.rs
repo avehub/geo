@@ -33,8 +33,8 @@ use tokio::net::TcpListener;
 
 use crate::error::IpcError;
 use crate::services::search_oauth::{
-    bind_failed, build_authorization, load_bing_api_key, GscOAuthFlow, OAuthFlowContext,
-    SearchOAuthStart, GOOGLE_OAUTH_SECRET_REF, GSC_CLIENT_ID_FIELD, GSC_TOKEN_REF,
+    bind_failed, build_authorization, GscOAuthFlow, OAuthFlowContext, SearchOAuthStart,
+    BING_API_KEY_REF, GOOGLE_OAUTH_SECRET_REF, GSC_CLIENT_ID_FIELD, GSC_TOKEN_REF,
 };
 use crate::state::AppState;
 
@@ -419,9 +419,12 @@ impl SearchService {
 
         // 凭据是否已就位：GSC 看 OAuth token；Bing 看 API Key（官方推荐路径），
         // 也认 OAuth token（备选路径）。
+        //
+        // 🔴 只查元数据（`exists`），不解密：这一步只需要「有没有」，`get` 在 macOS 上会走
+        // 钥匙串解密路径、弹「输入登录密码以允许访问钥匙串」的系统授权框（2026-12-18 复审）。
         let credentials_stored = match kind {
             SearchSourceKind::Gsc => self.secrets.exists(GSC_TOKEN_REF).await?,
-            SearchSourceKind::BingWmt => load_bing_api_key(self.secrets.as_ref()).await.is_some(),
+            SearchSourceKind::BingWmt => self.secrets.exists(BING_API_KEY_REF).await?,
             _ => false,
         };
         let (status, detail) = if kind == SearchSourceKind::Manual {

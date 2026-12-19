@@ -502,6 +502,30 @@ async fn test_source_bing_reports_stored_when_an_api_key_is_present() {
     assert_eq!(tested.credentials_state, SiteCredentialsState::Stored);
 }
 
+/// 自检只判断「有没有」：`get` 会走系统钥匙串解密路径，在 macOS 上可能弹
+/// 「输入登录密码以允许访问钥匙串」——而这一步用不上 Key 值本身。
+#[tokio::test]
+async fn test_source_bing_checks_presence_without_decrypting_the_key() {
+    let (state, _server, secrets) = test_state(OfflineTransport::new()).await;
+    secrets
+        .set("keyring://llm/bing_wmt", "bing-key-123")
+        .await
+        .expect("写钥匙串");
+    let before = secrets.get_calls();
+
+    let tested = SearchService::from_state(&state)
+        .test_source(project(&state).await, SearchSourceKind::BingWmt, now())
+        .await
+        .expect("自检");
+
+    assert_eq!(tested.credentials_state, SiteCredentialsState::Stored);
+    assert_eq!(
+        secrets.get_calls(),
+        before,
+        "自检不得解密 Key（会触发系统钥匙串授权框），只查元数据即可"
+    );
+}
+
 #[tokio::test]
 async fn test_source_unreachable_reports_stable_reason() {
     let (state, server, _secrets) = test_state(OfflineTransport::new()).await;

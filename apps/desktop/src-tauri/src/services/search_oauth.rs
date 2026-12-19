@@ -509,16 +509,6 @@ pub async fn fetch_bing_metrics(
         .collect())
 }
 
-/// 读 Bing API Key（UI 写在 `keyring://llm/bing_wmt`）。
-///
-/// 🔴 只读 `llm/*`：`keyring://search/bing_wmt` 是 **OAuth token JSON** 的位置，
-/// 把那里当 Key 读会把 token 拼进查询串。Key 只在内存里流转，不落库、不进日志。
-pub async fn load_bing_api_key(secrets: &dyn SecretStore) -> Option<String> {
-    let value = secrets.get(BING_API_KEY_REF).await.ok().flatten()?;
-    let trimmed = value.trim().to_string();
-    (!trimmed.is_empty()).then_some(trimmed)
-}
-
 /// 后台每日拉取专用：只读进程内缓存，冷启动不碰钥匙串。
 fn cached_bing_api_key(secrets: &dyn SecretStore) -> Option<String> {
     let value = secrets.cached(BING_API_KEY_REF)?;

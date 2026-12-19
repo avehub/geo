@@ -8,7 +8,7 @@
 //! 把参数拼进消息，也不会把密钥带出来。
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -114,6 +114,8 @@ fn redact(message: &str, secret: &str) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct MemorySecretStore {
     inner: Arc<Mutex<HashMap<String, String>>>,
+    /// `get`（解密）次数：只给测试断言「这条路径不该解密」用，不影响取值语义。
+    gets: Arc<AtomicUsize>,
 }
 
 impl MemorySecretStore {
@@ -132,6 +134,12 @@ impl MemorySecretStore {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// 迄今走过多少次 `get`。真实钥匙串上每次未命中缓存都是一次解密（可能弹授权框），
+    /// 后台 / 状态查询路径应当保持这个计数不变。
+    pub fn get_calls(&self) -> usize {
+        self.gets.load(Ordering::SeqCst)
     }
 
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, String>>, StoreError> {
@@ -155,6 +163,7 @@ impl SecretStore for MemorySecretStore {
     }
 
     async fn get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
         Ok(self.lock()?.get(key).cloned())
     }
 

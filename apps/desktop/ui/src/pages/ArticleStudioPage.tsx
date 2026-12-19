@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, App } from 'antd';
+import { Alert, App, Button } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
@@ -39,6 +39,7 @@ import SectionCard from '../components/ui/SectionCard';
 import {
   countByDirection,
   directionTitleLookup,
+  dueScheduleCount,
   templateNameLookup,
 } from '../components/article-studio-view';
 
@@ -125,6 +126,8 @@ export default function ArticleStudioPage() {
   const directions = useMemo(() => directionQuery.data ?? [], [directionQuery.data]);
   const templates = useMemo(() => templateQuery.data ?? [], [templateQuery.data]);
   const schedules = useMemo(() => scheduleQuery.data ?? [], [scheduleQuery.data]);
+  // 到点但后台还没处理的排期：启动阶段不读钥匙串，先把「待继续」摆出来，不让它静默停住。
+  const dueSchedules = dueScheduleCount(schedules, Date.now());
   const allArticles = useMemo(() => allArticleQuery.data ?? [], [allArticleQuery.data]);
   const queue = useMemo(() => queueQuery.data ?? [], [queueQuery.data]);
 
@@ -398,6 +401,20 @@ export default function ArticleStudioPage() {
   return (
     <div>
       <PageHeader title={t('article.title')} description={t('article.lead')} />
+      {dueSchedules > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('article.schedules.pendingDue', { count: dueSchedules })}
+          description={t('article.schedules.pendingDueHint')}
+          action={
+            <Button size="small" onClick={() => setActiveTab('schedules')}>
+              {t('article.schedules.pendingDueAction')}
+            </Button>
+          }
+        />
+      )}
       {/* 四个工作区（2026-12-02 重排版）：每个 Tab 独占整行宽度，默认落在「文章评审」。
           旧版三栏竖排把四张宽表塞进 260 / 400 / 300px 的列里，评审队列只剩标题与操作两列。 */}
       <ArticleWorkspaceTabs

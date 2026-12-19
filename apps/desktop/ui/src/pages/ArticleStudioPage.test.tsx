@@ -208,6 +208,16 @@ describe('ArticleStudioPage · 首屏与工作区切换', () => {
     }
   });
 
+  it('有已到点排期时给出非阻塞提示，而不是自动弹窗', async () => {
+    renderPage();
+    await waitLoaded();
+
+    expect(
+      await screen.findByText(A.schedules.pendingDue.replace('{{count}}', '1')),
+    ).toBeInTheDocument();
+    expect(screen.getByText(A.schedules.pendingDueHint)).toBeInTheDocument();
+  });
+
   it('tauri：页头、四个 Tab、方向 / 排期 / 评审都不挂演示文案或演示合规标签', async () => {
     runtimeBox.current = 'tauri';
     for (const cmd of [

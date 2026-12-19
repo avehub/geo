@@ -152,6 +152,10 @@ const article: ResourceBundle['article'] = {
     hint: 'A schedule turns a template into drafts for review on a fixed rhythm. Disabling it stops the next run time from being calculated; you can still run it by hand.',
     demoBody:
       'Demo mode runs no real scheduled jobs: the next run time is a display value derived from the frequency and time, and nothing is produced when it passes. Use “Run now” to see the result immediately.',
+    pendingDue: '{{count}} schedules are due',
+    pendingDueHint:
+      'The app does not read the system keychain at startup. Once the model key is available in this session, background schedules continue. You can also open Schedules and choose Run now.',
+    pendingDueAction: 'View schedules',
     empty: 'No schedules yet. Create one to bind a template and pick a frequency.',
     create: 'New schedule',
     edit: 'Edit',

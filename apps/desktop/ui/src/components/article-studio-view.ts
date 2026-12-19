@@ -14,7 +14,7 @@
  * 回落成裸 id 等于把内部记号端给用户（本轮删模板会连带删排期，但**已生成的文章保留**，
  * 它们的 `template_id` 就真的指向一份不存在的模板 ⇒ 这一支不是防御性写法，是会走到的）。
  */
-import type { ArticleDirection, ArticleTemplate } from '../api/types';
+import type { ArticleDirection, ArticleSchedule, ArticleTemplate } from '../api/types';
 
 /** 方向 id → 挂在它下面的行数（模板数 / 累计产出文章数，方向卡的脚注）。 */
 export function countByDirection(rows: readonly { direction_id: string }[]): Record<string, number> {
@@ -37,4 +37,22 @@ export function templateNameLookup(
 ): (templateId: string) => string {
   const index = new Map(templates.map((row) => [row.id, row.name]));
   return (templateId) => index.get(templateId) ?? '';
+}
+
+/**
+ * 已到点、等待后台处理的排期数（非阻塞提示用）。
+ *
+ * 启动阶段文章调度只读密钥缓存；本机模型 Key 还没解冻时，到点排期会保持
+ * `next_run_at` 不变。页面用这个数告诉用户"后台待继续"，而不是让排期静默停住。
+ * 非法时间串按未到点处理，不把 `NaN` 当成已到点。
+ */
+export function dueScheduleCount(
+  schedules: readonly ArticleSchedule[],
+  nowMs: number,
+): number {
+  return schedules.filter((schedule) => {
+    if (!schedule.enabled || schedule.next_run_at === null) return false;
+    const next = Date.parse(schedule.next_run_at);
+    return Number.isFinite(next) && next <= nowMs;
+  }).length;
 }

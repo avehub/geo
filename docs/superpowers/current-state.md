@@ -70,6 +70,7 @@
 > `GEO_SECRET_BACKEND=file|keychain` 仅供排障。这是 AGENTS 规则 3 的**唯一例外**（仅 debug），
 > 已同步加注；守卫 `crates/geo-store/tests/dev_file_secret.rs` 六条。`scripts/dev-sign.sh` /
 > `dev-run.sh` 保留（换到钥匙串授权正常的机器仍可用），本机不再依赖它。
+> 设置页与采集接入文案同步改为中性口径（按钮「保存 Key」、说明「本机凭据存储」），zh/en 同步。
 > 规格：同文件 §8。
 
 > **2026-12-12 「钥匙串读取失败」与「需要登录」分开报（无命令变更）**：取 Key 的出口原先把

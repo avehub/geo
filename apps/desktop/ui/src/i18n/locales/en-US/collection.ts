@@ -236,7 +236,7 @@ const collection: ResourceBundle['collection'] = {
     open: 'Engine access',
     title: 'Engine access',
     intro:
-      'Set up each engine before collecting: API keys are stored only in the local system keychain; Tencent Yuanbao uses a browser sign-in that you complete yourself, with no automated login or CAPTCHA bypass.',
+      'Set up each engine before collecting: API keys are stored only in this machine’s credential store; Tencent Yuanbao uses a browser sign-in that you complete yourself, with no automated login or CAPTCHA bypass.',
     requirement: 'Requirement',
     status: 'Status',
     ready: 'Ready',

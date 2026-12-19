@@ -128,25 +128,26 @@ const settings = {
   },
 
   /**
-   * API Key 管理（AGENTS.md 规则 3：Key 只进系统钥匙串，库里只留引用串）。
+   * API Key 管理（AGENTS.md 规则 3：Key 只进本机凭据存储——release 走系统钥匙串、
+   * debug 走 0600 本机文件，见规格 §8；库里只留引用串）。
    * `testFailed` 只是 `LlmTestResult.message` 为 null 时的兜底；后端给了 message 时仍原样显示
    * ——那是**后端产出自然语言**的第三处泄漏（前两处是 `label_zh` 与 notes 散文行），
    * 已记进 task-8-report.md 的 backlog，本任务不越界改契约。
    */
   secret: {
     reading: '读取中',
-    readFailed: '读取钥匙串状态失败',
+    readFailed: '读取 Key 状态失败',
     configured: '已配置',
     notConfigured: '未配置',
     placeholder: '请输入 API Key',
     emptyWarning: '请先输入 API Key',
-    save: '保存到钥匙串',
+    save: '保存 Key',
     test: '测试连接',
     delete: '删除 Key',
-    saved: 'API Key 已写入系统钥匙串',
+    saved: 'API Key 已保存',
     deleted: 'API Key 已删除',
     testFailed: '连接失败',
-    hint: 'Key 只保存在本机系统钥匙串，数据库里只留引用串；换机或重装需要重新填写。',
+    hint: 'Key 只保存在本机凭据存储里，数据库里只留引用串；换机或重装需要重新填写。',
     result: {
       model: '模型',
       latency: '耗时',
@@ -353,7 +354,7 @@ const settings = {
     crawlerCard: '采集并发与频控',
     searchKeyCard: '秘塔搜索 API Key',
     searchKeyHint:
-      '秘塔搜索按次计费。Key 只写入系统钥匙串；Kimi / 豆包 / 千问 / 百度复用上方模型服务商 Key。',
+      '秘塔搜索按次计费。Key 只保存在本机凭据存储；Kimi / 豆包 / 千问 / 百度复用上方模型服务商 Key。',
     crawlerHint: '这些取值给 P0-B 的采集队列用。默认刻意保守：目标是别被引擎封，不是跑得快。',
     maxParallel: '最大并发',
     queueSize: '队列长度',

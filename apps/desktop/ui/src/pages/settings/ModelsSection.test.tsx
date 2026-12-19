@@ -194,7 +194,7 @@ describe('设置 · 模型服务商段', () => {
 
     expect(await screen.findByText('未配置')).toBeInTheDocument();
     expect(screen.getByText('keyring://llm/deepseek')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /保存到钥匙串/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /保存 Key/ })).toBeEnabled();
   });
 
   it('保存 Key 调用 secret_set 且输入框随后清空', async () => {
@@ -205,7 +205,7 @@ describe('设置 · 模型服务商段', () => {
 
     const input = screen.getByPlaceholderText('请输入 API Key');
     await user.type(input, 'sk-test-123456');
-    await user.click(screen.getByRole('button', { name: /保存到钥匙串/ }));
+    await user.click(screen.getByRole('button', { name: /保存 Key/ }));
 
     await waitFor(() => expect(mockInvoke.callsOf('secret_set')).toHaveLength(1));
     expect(mockInvoke.lastArgsOf('secret_set')).toEqual({

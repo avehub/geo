@@ -441,7 +441,7 @@ describe('CollectionPage · 引擎接入（需要登录时给得出入口）', (
     await user.click(within(doubao as HTMLElement).getByText('豆包'));
     const input = await within(doubao as HTMLElement).findByPlaceholderText('请输入 API Key');
     await user.type(input, 'sk-demo-engine-key');
-    await user.click(within(doubao as HTMLElement).getByRole('button', { name: /保存到钥匙串/ }));
+    await user.click(within(doubao as HTMLElement).getByRole('button', { name: /保存 Key/ }));
 
     await waitFor(() =>
       expect(within(doubao as HTMLElement).getByText('已接入')).toBeInTheDocument(),

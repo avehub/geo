@@ -92,18 +92,18 @@ const settings: ResourceBundle['settings'] = {
 
   secret: {
     reading: 'Loading',
-    readFailed: 'Could not read the keychain status',
+    readFailed: 'Could not read the key status',
     configured: 'Configured',
     notConfigured: 'Not configured',
     placeholder: 'Enter the API key',
     emptyWarning: 'Enter an API key first',
-    save: 'Save to keychain',
+    save: 'Save key',
     test: 'Test connection',
     delete: 'Delete key',
-    saved: 'The API key was stored in the system keychain',
+    saved: 'API key saved',
     deleted: 'The API key was deleted',
     testFailed: 'Connection failed',
-    hint: 'The key is stored only in this machine’s system keychain; the database keeps just a reference. Enter it again after moving machines or reinstalling.',
+    hint: 'The key is stored only in this machine’s credential store; the database keeps just a reference. Enter it again after moving machines or reinstalling.',
     result: {
       model: 'Model',
       latency: 'Latency',
@@ -286,7 +286,7 @@ const settings: ResourceBundle['settings'] = {
     crawlerCard: 'Crawler concurrency and rate limits',
     searchKeyCard: 'Metaso search API key',
     searchKeyHint:
-      'Metaso charges per query. The key is stored in the system keychain only; Kimi, Doubao, Qwen and Baidu reuse the model provider key above.',
+      'Metaso charges per query. The key is stored only in this machine’s credential store; Kimi, Doubao, Qwen and Baidu reuse the model provider key above.',
     crawlerHint:
       'These values feed the P0-B crawl queue. The defaults are deliberately conservative: the goal is to avoid being blocked by the engines, not to run fast.',
     maxParallel: 'Max parallelism',

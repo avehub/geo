@@ -62,6 +62,18 @@ fn filter_from(geo_log: Option<&str>, rust_log: Option<&str>) -> EnvFilter {
     EnvFilter::try_new(directives).unwrap_or_else(|_| EnvFilter::new("info"))
 }
 
+/// 站长数据后台拉取的节奏：冷缓存/失败时 30 分钟重试，拿到至少一条数据后回 24 小时。
+///
+/// 后台只读密钥缓存，所以重试不会触发钥匙串授权框；它只决定用户解锁 Key 后
+/// 多久能把站长数据补上。
+fn search_refresh_delay(refreshed: usize) -> std::time::Duration {
+    if refreshed > 0 {
+        std::time::Duration::from_secs(24 * 60 * 60)
+    } else {
+        std::time::Duration::from_secs(30 * 60)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -88,28 +100,32 @@ pub fn run() {
                     }
                 }
             });
-            // GSC / Bing 每日拉取：启动即跑一次，之后每 24 小时一次；失败只写源状态。
+            // GSC / Bing 拉取：后台只读密钥缓存，冷启动先跳过。
+            // 未成功时 30 分钟后再试；首次成功后回到 24 小时。
             let search_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mut interval =
-                    tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
+                let mut delay = std::time::Duration::ZERO;
                 loop {
-                    interval.tick().await;
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
                     let state = search_handle.state::<AppState>();
-                    let count = services::search_oauth::refresh_all_gsc(
+                    let gsc = services::search_oauth::refresh_all_gsc(
                         state.pool.clone(),
                         state.secrets.clone(),
                         state.llm.transport(),
                     )
                     .await;
-                    tracing::info!(refreshed = count, "GSC daily refresh finished");
                     let bing = services::search_oauth::refresh_all_bing(
                         state.pool.clone(),
                         state.secrets.clone(),
                         state.llm.transport(),
                     )
                     .await;
-                    tracing::info!(refreshed = bing, "Bing daily refresh finished");
+                    if gsc + bing > 0 {
+                        tracing::info!(gsc, bing, "search data refresh finished");
+                    }
+                    delay = search_refresh_delay(gsc + bing);
                 }
             });
             // 断点续跑：上次退出时停在 queued / running 的轮次。
@@ -147,7 +163,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{filter_from, init_logging, LOG_FILE_PREFIX};
+    use super::{filter_from, init_logging, search_refresh_delay, LOG_FILE_PREFIX};
 
     /// 日志初始化必须幂等：`run()` 之外的路径（测试、二次调用）不能 panic。
     #[test]
@@ -179,6 +195,19 @@ mod tests {
         assert!(
             dumped.contains("LOG_SMOKE_MARKER"),
             "tracing 事件应写进滚动文件，实际内容：{dumped}"
+        );
+    }
+
+    /// 站长数据后台拉取：冷缓存/失败时 30 分钟重试，首次成功后回 24 小时。
+    #[test]
+    fn search_refresh_retries_until_first_success() {
+        assert_eq!(
+            search_refresh_delay(0),
+            std::time::Duration::from_secs(30 * 60)
+        );
+        assert_eq!(
+            search_refresh_delay(1),
+            std::time::Duration::from_secs(24 * 60 * 60)
         );
     }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, App, Button } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -127,7 +127,13 @@ export default function ArticleStudioPage() {
   const templates = useMemo(() => templateQuery.data ?? [], [templateQuery.data]);
   const schedules = useMemo(() => scheduleQuery.data ?? [], [scheduleQuery.data]);
   // 到点但后台还没处理的排期：启动阶段不读钥匙串，先把「待继续」摆出来，不让它静默停住。
-  const dueSchedules = dueScheduleCount(schedules, Date.now());
+  // 用分钟级时钟而不是在渲染体里直接调 `Date.now()`（react-hooks/purity）。
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const dueSchedules = dueScheduleCount(schedules, nowMs);
   const allArticles = useMemo(() => allArticleQuery.data ?? [], [allArticleQuery.data]);
   const queue = useMemo(() => queueQuery.data ?? [], [queueQuery.data]);
 

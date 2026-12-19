@@ -8,7 +8,7 @@
  *    更容易被走查的人当成缺陷）。中英两侧各扫一遍。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // 🔴 更新检查走 Tauri updater 插件；测试里只验证「按钮 → 状态 → 文案」，
@@ -20,6 +20,7 @@ import SettingsPage from '../SettingsPage';
 import { mockInvoke, type StubValue } from '../../test/invoke-mock';
 import { renderAtRoute } from '../../test/render';
 import { makeAppSettings, PROVIDERS } from '../../test/fixtures';
+import { readRepoFile } from '../../test/repo-file';
 import type { AppEnvironment } from '../../api/types';
 
 const ENVIRONMENT: AppEnvironment = {
@@ -211,6 +212,112 @@ describe('设置 · 关于段', () => {
     expect(await screen.findByText('同步后拿到的正文。')).toBeInTheDocument();
     expect(mockInvoke.callsOf('remote_sync')).toHaveLength(1);
     expect(mockInvoke.callsOf('remote_legal_get')).toHaveLength(2);
+  });
+
+  it('🔴 隐私政策按 Markdown 文档渲染（只读），不显示 md 记号', async () => {
+    stub();
+    const markdown = [
+      '# 隐私政策正文',
+      '',
+      '> 文首说明：本文以当前代码实现为准。',
+      '',
+      '这是 **加粗** 与 `代码` 的段落。',
+      '',
+      '| 信息 | 保存位置 |',
+      '|---|---|',
+      '| 项目 | 本地数据库 |',
+      '',
+      '- 列表项一',
+      '- 列表项二',
+      '',
+      '## 小节标题',
+    ].join('\n');
+    mockInvoke.stubAlways('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 3,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-11-18T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: markdown,
+    }));
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+
+    // 标题被渲染成真正的 heading，而不是把 `#` 原样显示。
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('heading', { name: '隐私政策正文' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: '小节标题' })).toBeInTheDocument();
+    // 加粗变成 <strong>，表格变成真正的 table（Descriptions 自己也有一张 table，必须限定在弹窗里）。
+    expect(within(dialog).getByText('加粗').tagName).toBe('STRONG');
+    expect(within(dialog).getByRole('table')).toBeInTheDocument();
+    expect(within(dialog).getByText('本地数据库')).toBeInTheDocument();
+    expect(within(dialog).getByText('列表项一')).toBeInTheDocument();
+
+    // Markdown 记号本身不出现（否则就是「把 md 源码当正文显示」）。
+    const body = document.body.textContent ?? '';
+    for (const raw of ['# 隐私政策正文', '**加粗**', '|---|', '| 信息 | 保存位置 |', '- 列表项一', '`代码`']) {
+      expect(body, `${raw} 不该作为原文显示`).not.toContain(raw);
+    }
+
+    // 只读：没有任何可编辑控件。
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(document.querySelector('[contenteditable="true"]')).toBeNull();
+  });
+
+  it('🔴 真实隐私政策草稿按文档渲染：标题成 heading、表格成 table，源码记号不外露', async () => {
+    stub();
+    const policyText = readRepoFile('docs', 'legal', 'privacy-policy.zh-CN.md');
+    mockInvoke.stubAlways('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 3,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-11-18T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: policyText,
+    }));
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    const dialog = await screen.findByRole('dialog');
+
+    expect(
+      await within(dialog).findByRole('heading', { name: '搞钱GEO客户端 · 隐私政策' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('heading').length).toBeGreaterThan(10);
+    expect(within(dialog).getAllByRole('table').length).toBeGreaterThanOrEqual(8);
+
+    const text = dialog.textContent ?? '';
+    for (const raw of ['## 1. 概述', '| 信息 | 由哪个功能填入 | 保存位置 |', '|---|']) {
+      expect(text, `${raw} 不该作为原文显示`).not.toContain(raw);
+    }
+  });
+
+  it('🔴 Markdown 里的原始 HTML 不会变成可执行节点', async () => {
+    stub();
+    mockInvoke.stubAlways('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 3,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-11-18T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: '正常段落。\n\n<script>window.__policyPwned = true;</script>',
+    }));
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    expect(await screen.findByText('正常段落。')).toBeInTheDocument();
+    expect(document.querySelector('script')).toBeNull();
+    expect((window as unknown as { __policyPwned?: boolean }).__policyPwned).toBeUndefined();
   });
 
   it('隐私政策会展示远程正文（与安装包内文本同源）', async () => {

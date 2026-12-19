@@ -627,8 +627,9 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     // 2026-12-12 项目资料编辑弹窗 `ProjectEditModal.tsx` ⇒ .tsx +1。
     // 2026-12-12 采集页任务队列拆出 `CollectionTaskTable.tsx`（分页 / 多选 / 批量删除入口）⇒ .tsx +1。
     // 2026-12-18 行动中心展开行「关联证据」按字段分组 ⇒ `ActionEvidenceLinks.tsx` +1 个 .tsx。
-    expect(paths).toHaveLength(115);
-    expect(paths.filter((path) => path.endsWith('.tsx'))).toHaveLength(104);
+    // 2026-12-19 设置·关于段隐私政策改为只读 Markdown 渲染 ⇒ `MarkdownDocument.tsx` +1 个 .tsx。
+    expect(paths).toHaveLength(116);
+    expect(paths.filter((path) => path.endsWith('.tsx'))).toHaveLength(105);
     expect(paths).toContain('../components/SideNav.tsx');
     expect(paths).toContain('../components/LibraryReferenceModal.tsx');
     expect(paths).toContain('../components/KbModulePanels.tsx');
@@ -636,6 +637,7 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     expect(paths).toContain('../components/kb-fields.ts');
     expect(paths).toContain('../components/SearchSourceCards.tsx');
     expect(paths).toContain('../components/AggregateSummaryBar.tsx');
+    expect(paths).toContain('../components/MarkdownDocument.tsx');
   });
 
   // 裁定 B-1 要求的那条点名断言：抽取面里 `pages/` 恰好是这 29 个文件。
@@ -688,9 +690,9 @@ describe('扫描面本身（防空跑：glob 写错时「0 个文件全都干净
     ]);
   });
 
-  it('B-1 · 抽取面 = components(115) + pages(29) + App.tsx + main.tsx，且不含 api/', () => {
+  it('B-1 · 抽取面 = components(116) + pages(29) + App.tsx + main.tsx，且不含 api/', () => {
     const paths = Object.keys(EXTRACTION_SOURCES);
-    expect(paths).toHaveLength(146);
+    expect(paths).toHaveLength(147);
     expect(paths.filter((path) => path.startsWith('../api/'))).toEqual([]);
     expect(paths.filter((path) => EXTRACTION_ROOTS.some((root) => !path.startsWith(root))).length)
       .toBeGreaterThan(0);

@@ -17,6 +17,7 @@ import { check } from '@tauri-apps/plugin-updater';
 import { useTranslation } from 'react-i18next';
 
 import * as client from '../../api/client';
+import MarkdownDocument from '../../components/MarkdownDocument';
 import { runtime } from '../../api/runtime';
 import { describeIpcError } from '../../api/errors';
 import type { SectionProps } from './sections';
@@ -262,13 +263,12 @@ export default function AboutSection(_props: SectionProps) {
           <Modal
             open={policy !== null}
             title={policy?.title}
-            footer={null}
+            footer={<Button onClick={() => setPolicy(null)}>{t('common.close')}</Button>}
             onCancel={() => setPolicy(null)}
-            width={720}
+            styles={{ body: { maxHeight: '70vh', overflowY: 'auto' } }}
+            width={760}
           >
-            <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', maxHeight: 480, overflow: 'auto' }}>
-              {policy?.text}
-            </Typography.Paragraph>
+            {policy !== null && <MarkdownDocument text={policy.text} />}
           </Modal>
 
         </Space>

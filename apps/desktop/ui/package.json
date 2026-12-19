@@ -1,7 +1,7 @@
 {
   "name": "geo-desktop-ui",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "description": "稿钱GEO客户端前端（React + antd v5）",
   "scripts": {

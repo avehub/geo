@@ -260,7 +260,7 @@ const settings: ResourceBundle['settings'] = {
     rulepack: 'Rulepack version',
     legal: 'Legal document version',
     lastSync: 'Last sync',
-    openPrivacy: 'Open privacy policy',
+    openPrivacy: 'Privacy policy',
     unavailable: 'The current policy is temporarily unavailable. Please try again later.',
     checkUpdate: 'Check for updates',
     checkingUpdate: 'Checking…',

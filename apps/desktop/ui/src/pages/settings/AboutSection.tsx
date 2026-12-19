@@ -10,7 +10,7 @@
  * 比不出现更容易被走查的人当成缺陷（spec §2）。判据在 `AboutSection.test.tsx`
  * ——中英两侧各扫一遍，出现「扩展 / skill / 客服机器人」任何一个就红。
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Modal, Space, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { check } from '@tauri-apps/plugin-updater';
@@ -50,6 +50,10 @@ export default function AboutSection(_props: SectionProps) {
   /** 「打开隐私政策」：正文现取，取不到就如实说取不到（不显示旧文本）。 */
   const [policy, setPolicy] = useState<{ title: string; text: string } | null>(null);
   const [policyError, setPolicyError] = useState<string | null>(null);
+  // 两个请求各自的序号：交互互斥不仅要在“点击时”清状态，还要让**在途请求的迟到结果**失效。
+  // 否则先点检查更新、再点隐私政策时，更新请求晚到仍会把「已是最新」回填到政策结果旁边。
+  const policySeq = useRef(0);
+  const updateSeq = useRef(0);
 
   /**
    * 「检查更新」（DR-R8 / 0.2）。
@@ -67,9 +71,16 @@ export default function AboutSection(_props: SectionProps) {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   async function onCheckUpdate() {
+    // 两个结果区互斥：点「检查更新」时清掉上一次隐私政策的错误/结果，
+    // 并让在途的隐私请求结果失效。
+    const seq = ++updateSeq.current;
+    ++policySeq.current;
+    setPolicyError(null);
+    setUpdateCheck({ status: 'idle' });
     setCheckingUpdate(true);
     try {
       const update = await check();
+      if (seq !== updateSeq.current) return;
       if (update === null) {
         setUpdateCheck({ status: 'none' });
       } else {
@@ -80,27 +91,57 @@ export default function AboutSection(_props: SectionProps) {
         });
       }
     } catch (error) {
+      if (seq !== updateSeq.current) return;
       setUpdateCheck({
         status: 'error',
         message: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      setCheckingUpdate(false);
+      if (seq === updateSeq.current) setCheckingUpdate(false);
     }
   }
   const locale = i18n.language === 'en-US' ? 'en-US' : 'zh-CN';
 
   async function openPolicy() {
+    // 两个结果区互斥：打开政策时清掉上一次「检查更新」的结果，
+    // 并让在途的更新请求结果失效（含 loading 态），避免同屏并存。
+    const seq = ++policySeq.current;
+    ++updateSeq.current;
+    setCheckingUpdate(false);
+    setUpdateCheck({ status: 'idle' });
     setPolicyError(null);
     try {
-      const doc = await client.remoteLegalGet('privacy_policy', locale);
+      let doc;
+      try {
+        doc = await client.remoteLegalGet('privacy_policy', locale);
+      } catch (error) {
+        if (seq !== policySeq.current) return;
+        // 本地首次启动时远程索引可能还没同步：同步一次后重试，
+        // 避免用户必须先手动去「远程内容」点「立即同步」才能看政策。
+        if (!(error instanceof client.IpcRequestError && error.code.startsWith('remote/'))) {
+          throw error;
+        }
+        // 同步命令本身按契约不因网络失败抛错；这里只兜 IPC 异常，
+        // 真正的失败由下面的重试结果体现（仍取不到就显示「暂时无法获取」）。
+        await client.remoteSync().catch(() => undefined);
+        if (seq !== policySeq.current) return;
+        doc = await client.remoteLegalGet('privacy_policy', locale);
+      }
+      if (seq !== policySeq.current) return;
       if (doc.text === null) {
         setPolicyError(t('settings.aboutExtra.unavailable'));
         return;
       }
       setPolicy({ title: doc.title ?? t('settings.aboutExtra.openPrivacy'), text: doc.text });
     } catch (error) {
-      setPolicyError(describeIpcError(error, t));
+      if (seq !== policySeq.current) return;
+      // 法务文档没有内置兜底：remote/* 失败时说「取不到最新政策」，
+      // 不要说「已继续使用本地版本」——客户端里根本没有这份本地正文。
+      if (error instanceof client.IpcRequestError && error.code.startsWith('remote/')) {
+        setPolicyError(t('settings.aboutExtra.unavailable'));
+      } else {
+        setPolicyError(describeIpcError(error, t));
+      }
     }
   }
 

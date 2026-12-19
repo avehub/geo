@@ -3,6 +3,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import Root from './Root';
+import { remoteSync } from './api/client';
+import { runtime } from './api/runtime';
 import { initI18n } from './i18n';
 import { readStoredPreferences } from './store/preferences';
 import { applyColorScheme, resolveDark } from './theme/appearance';
@@ -25,6 +27,13 @@ if (!container) throw new Error('missing #root mount node');
 const preferences = readStoredPreferences();
 initI18n(preferences.locale);
 applyColorScheme(resolveDark(preferences.theme));
+
+// 启动时同步一次远程内容（I-3：只在启动与手动触发）。失败静默：
+// RemoteService 已把网络失败降级为报告，UI 在「远程内容与更新」段可手动重试。
+// 放在 render 之前 fire-and-forget，不阻塞首屏；demo 浏览器不调用。
+if (runtime === 'tauri') {
+  void remoteSync().catch(() => {});
+}
 
 createRoot(container).render(
   <StrictMode>

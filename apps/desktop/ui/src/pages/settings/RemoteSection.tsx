@@ -41,6 +41,8 @@ export default function RemoteSection(_props: SectionProps) {
     mutationFn: () => client.remoteSync(),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['remote-status'] });
+      // 关于页的法务文档版本/打开政策依赖这份索引；同步后不失效会停在「未知」。
+      void queryClient.invalidateQueries({ queryKey: ['remote-legal-index'] });
     },
   });
 

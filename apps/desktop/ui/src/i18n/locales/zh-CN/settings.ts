@@ -329,7 +329,7 @@ const settings = {
     rulepack: '规则包版本',
     legal: '法务文档版本',
     lastSync: '上次同步',
-    openPrivacy: '打开隐私政策',
+    openPrivacy: '隐私政策',
     unavailable: '暂时无法获取最新政策，请稍后重试。',
     checkUpdate: '检查更新',
     checkingUpdate: '检查中…',

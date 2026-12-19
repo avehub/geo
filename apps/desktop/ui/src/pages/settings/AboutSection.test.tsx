@@ -174,11 +174,46 @@ describe('设置 · 关于段', () => {
     renderAbout();
     await screen.findByText('9.9.9');
 
-    await userEvent.click(screen.getByRole('button', { name: '打开隐私政策' }));
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
     await waitFor(() => expect(screen.getByText(/暂时无法获取最新政策/)).toBeInTheDocument());
   });
 
-  it('打开隐私政策会展示远程正文（与安装包内文本同源）', async () => {
+  it('远程索引还没同步时，点隐私政策会自动同步一次再重试', async () => {
+    stub();
+    mockInvoke.stub(
+      'remote_legal_get',
+      { code: 'remote/unavailable', params: { reason: 'no_legal_index' }, message: '' },
+      'reject',
+    );
+    mockInvoke.stub('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 1,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-12-19T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: '同步后拿到的正文。',
+    }));
+    mockInvoke.stubAlways('remote_sync', () => ({
+      status: 'ok',
+      changed: ['legal'],
+      failed: [],
+      degraded: false,
+      started_at: '2026-12-19T00:00:00Z',
+      finished_at: '2026-12-19T00:00:01Z',
+      error_code: null,
+    }));
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    expect(await screen.findByText('同步后拿到的正文。')).toBeInTheDocument();
+    expect(mockInvoke.callsOf('remote_sync')).toHaveLength(1);
+    expect(mockInvoke.callsOf('remote_legal_get')).toHaveLength(2);
+  });
+
+  it('隐私政策会展示远程正文（与安装包内文本同源）', async () => {
     stub();
     mockInvoke.stubAlways('remote_legal_get', () => ({
       key: 'legal:privacy_policy:zh-CN',
@@ -193,7 +228,7 @@ describe('设置 · 关于段', () => {
     renderAbout();
     await screen.findByText('9.9.9');
 
-    await userEvent.click(screen.getByRole('button', { name: '打开隐私政策' }));
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
     expect(await screen.findByText('这是远程发布的正文。')).toBeInTheDocument();
   });
 
@@ -258,6 +293,82 @@ describe('设置 · 关于段 · 检查更新（0.2 自动更新）', () => {
     // 不阻塞：按钮回到可点状态，版本信息仍在
     await waitFor(() => expect(button).toBeEnabled());
     expect(screen.getByText('9.9.9')).toBeInTheDocument();
+  });
+
+  it('🔴 点击隐私政策会清掉上一次「检查更新」的结果，两个状态不并存', async () => {
+    stub();
+    vi.mocked(check).mockResolvedValue(null);
+    mockInvoke.stubAlways('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 1,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-12-19T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: '这是本地发布的正文。',
+    }));
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    expect(await screen.findByText(/已是最新版本/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    expect(await screen.findByText('这是本地发布的正文。')).toBeInTheDocument();
+    expect(screen.queryByText(/已是最新版本/)).not.toBeInTheDocument();
+  });
+
+  it('🔴 点击检查更新会清掉隐私政策错误，且不再显示「已继续使用本地版本」', async () => {
+    stub();
+    vi.mocked(check).mockResolvedValue(null);
+    mockInvoke.stubAlways(
+      'remote_legal_get',
+      { code: 'remote/unavailable', params: { reason: 'no_legal_index' }, message: '' },
+      'reject',
+    );
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    expect(await screen.findByText(/暂时无法获取最新政策/)).toBeInTheDocument();
+    expect(screen.queryByText(/已继续使用本地版本/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    expect(await screen.findByText(/已是最新版本/)).toBeInTheDocument();
+    expect(screen.queryByText(/暂时无法获取最新政策/)).not.toBeInTheDocument();
+  });
+
+  it('🔴 检查更新尚未返回时打开隐私政策，迟到的「已是最新」不得回填', async () => {
+    stub();
+    let resolveCheck!: (value: null) => void;
+    vi.mocked(check).mockReturnValue(
+      new Promise<null>((resolve) => {
+        resolveCheck = resolve;
+      }) as never,
+    );
+    mockInvoke.stubAlways('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 1,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-12-19T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: '这是本地发布的正文。',
+    }));
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    expect(await screen.findByText('这是本地发布的正文。')).toBeInTheDocument();
+
+    resolveCheck(null);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '检查更新' })).toBeEnabled(),
+    );
+    expect(screen.queryByText(/已是最新版本/)).not.toBeInTheDocument();
   });
 
   it('en-US 下按钮与结果文案都是英文', async () => {

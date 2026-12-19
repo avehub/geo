@@ -39,6 +39,10 @@
 > 用户在本进程用过 Key 后自动继续。采集页新增非阻塞的「有 N 轮采集尚未完成」提示，
 > 不弹窗。命令面仍 122；用户主动动作（生成 / 排一轮 / 重跑 / 测试连接）仍走 `get`。
 > 规格：`docs/superpowers/specs/2026-12-18-startup-credential-access-design.md`。
+> 同日 P1：钥匙串 `get` / `set` / `delete` 改为排队等闸门 + 拿到后重查缓存（并发只解密一次）；
+> debug 构建默认 service 改为 `com.gaodekuai.geo.dev`（可用 `GEO_KEYCHAIN_SERVICE` 覆盖）；
+> GSC/Bing 未成功时 30 分钟重试、首次成功后回 24 小时；文章管理页对已到点排期给非阻塞提示。
+> 仍未完成：生产签名下的 Data Protection Keychain / 显式 ACL，以及取消/超时/构建替换的分型文案。
 
 > **2026-12-12 「钥匙串读取失败」与「需要登录」分开报（无命令变更）**：取 Key 的出口原先把
 > `get` 的**任何**错误都记成 `LoginRequired`，于是「Key 在钥匙串里、这一次没读出来」（重编过应用

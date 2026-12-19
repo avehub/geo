@@ -44,9 +44,21 @@ API Key / OAuth token，就会弹「输入登录密码以允许访问钥匙串�
   热缓存仍能续跑成功。
 - 页面：采集页显示待继续提示，且不出现自动弹窗。
 
-## 5. 未完成 / 后续
+## 5. 本轮已补的 P1
 
-- 生产签名的 Data Protection Keychain / 显式 ACL 评估（P1）。
-- 开发构建的独立钥匙串后端（P1），避免 ad-hoc 重编继续触发首次授权。
-- GSC / Bing 进入站长数据页且 stale 时再拉取（P1），替代 24 小时固定轮询。
-- 单飞（single-flight）与取消 / 超时 / 构建替换的独立状态（P2）。
+- **并发单飞**：`get` / `set` / `delete` 在同一个进程内排队等前一个钥匙串调用结束；
+  拿到闸门后 `get` 会重新查缓存，多个调用不会各自触发一次解密。`exists` 仍保持
+  非阻塞（只读元数据，不排在授权框后面）。
+- **开发/生产隔离**：debug 构建默认使用 `com.gaodekuai.geo.dev`，release 用
+  `com.gaodekuai.geo`；可用 `GEO_KEYCHAIN_SERVICE` 覆盖。
+- **站长数据重试**：GSC / Bing 冷缓存或失败时 30 分钟重试，首次成功后回到 24 小时；
+  重试仍只读缓存。
+- **文章待办提示**：文章管理页对「已到点但后台在等 Key」的排期给出非阻塞提示，
+  可一键切到「生成排期」。
+
+## 6. 仍未完成
+
+- 生产签名的 Data Protection Keychain / 显式 ACL 评估；这是彻底消除开发构建
+  首次冷读授权框的关键一步，需要 Developer ID、entitlement 与打包链路验证。
+- 取消 / 超时 / 构建替换的独立用户文案（当前仍统一落在 `keychain_unavailable`）。
+- GSC / Bing 进入站长数据页且 stale 时再拉取（当前用 30 分钟重试替代）。

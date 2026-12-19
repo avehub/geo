@@ -38,6 +38,12 @@ description = "启动 Tauri 开发窗口（固定 Developer ID 签名，重编�
 dir = "apps/desktop"
 run = './ui/node_modules/.bin/tauri dev --runner "$(cd ../.. && pwd)/scripts/dev-run.sh"'
 
+[tasks."dev:local"]
+description = "启动 Tauri 开发窗口，数据面指向本机 gdk_geo_admin（自动读取其 dev 内容公钥）"
+# 端点与公钥都是编译期注入，运行期没有开关；脚本会拒绝非本机端点与缺失公钥。
+# 详见 scripts/dev-local.sh。
+run = "scripts/dev-local.sh"
+
 [tasks."dev:sign"]
 description = "给已建好的 debug 二进制补固定签名（用法：mise run dev:sign，或 -- <二进制路径>）"
 run = "scripts/dev-sign.sh ${@:-target/debug/geo-desktop}"
@@ -64,6 +70,7 @@ run = [
   "scripts/tests/msix-manifest.test.sh",
   "scripts/tests/release-dmg.test.sh",
   "scripts/tests/dev-sign.test.sh",
+  "scripts/tests/dev-local.test.sh",
   # 🔴 生产浏览器提取 JS 的离线测试：那段脚本只在真实浏览器里跑（需要登录百度站长），
   #    线下只能靠假 DOM 跑真实源码，至少把"el-table 表头/表体分处两个 table"这条钉住。
   "node scripts/tests/browser-extract.test.mjs",

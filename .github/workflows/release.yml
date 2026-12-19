@@ -298,6 +298,25 @@ jobs:
           workflowArtifactNamePattern: bundle-${{ matrix.suffix }}-${{ matrix.os }}
           retryAttempts: 2
 
+      # macOS 自动更新产物：Tauri 更新器认的是 .app.tar.gz（不是 dmg）。
+      # tauri-action 只把 dmg 传 Release；这里把 updater 包 + .sig 也传上去，
+      # 供后台「产物导入」使用。文件名按 arch 区分，避免 aarch64/x64 互相覆盖。
+      - name: 上传 macOS updater 产物（app.tar.gz + .sig）
+        if: matrix.os == 'macos-latest'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.create-release.outputs.tag }}"
+          VERSION="$(scripts/version.sh get)"
+          DIR="target/${{ matrix.rust_target }}/release/bundle/macos"
+          SRC="$(ls "$DIR"/*.app.tar.gz 2>/dev/null | head -n1 || true)"
+          [[ -n "$SRC" ]] || { echo "::error::找不到 $DIR/*.app.tar.gz"; exit 1; }
+          OUT="GEO_${VERSION}_${{ matrix.suffix }}.app.tar.gz"
+          cp "$SRC" "$OUT"
+          cp "$SRC.sig" "$OUT.sig"
+          gh release upload "$TAG" "$OUT" "$OUT.sig" --clobber
+
   # ── Windows Store MSIX 包（主通道，DR-R3 修订 2026-11-13）──────────────────
   # 中国大陆主体无 Azure Artifact Signing 公共信任资格；Store 通道的 MSIX 在认证
   # 通过后由微软用自家证书重签：免费、无 SmartScreen 警告、Smart App Control 可装。
@@ -409,8 +428,12 @@ jobs:
           mkdir -p "$STAGE"
           : > "$STAGE/SHA256SUMS.txt"
           while IFS= read -r f; do
-            cp -f "$f" "$STAGE/"
-            ( cd "$STAGE" && sha256sum "$(basename "$f")" >> SHA256SUMS.txt )
+            name="$(basename "$f")"
+            # 🔴 Release 资产名会把非 ASCII 产品名归一为 ASCII（稿钱GEO_ → GEO_）；
+            #    SHA256SUMS 必须与用户下载到的文件名一致，否则 shasum -c 必失败。
+            if [[ "$name" == *GEO_* ]]; then name="GEO_${name#*GEO_}"; fi
+            cp -f "$f" "$STAGE/$name"
+            ( cd "$STAGE" && sha256sum "$name" >> SHA256SUMS.txt )
           done < /tmp/files.txt
           cat "$STAGE/SHA256SUMS.txt"
 

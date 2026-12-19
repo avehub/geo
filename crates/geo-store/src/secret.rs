@@ -287,10 +287,27 @@ struct KeychainGate {
 }
 
 impl KeychainGate {
+    /// 非阻塞入口：拿不到闸门立刻回 `keychain_busy`。用于 `exists` 这类只读元数据、
+    /// 不该排在系统授权框后面的调用。
     fn enter(busy: &Arc<AtomicBool>) -> Result<Self, StoreError> {
         busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .map(|_| Self { busy: busy.clone() })
             .map_err(|_| StoreError::secret("keychain_busy"))
+    }
+
+    /// 等待入口：前一个钥匙串调用结束后再进入。等待上限与钥匙串调用本身一致；
+    /// 超时仍回 `keychain_busy`，提醒前端这一次没有拿到。
+    async fn enter_wait(busy: &Arc<AtomicBool>) -> Result<Self, StoreError> {
+        let deadline = tokio::time::Instant::now() + KEYCHAIN_TIMEOUT;
+        loop {
+            match Self::enter(busy) {
+                Ok(gate) => return Ok(gate),
+                Err(_) if tokio::time::Instant::now() >= deadline => {
+                    return Err(StoreError::secret("keychain_busy"));
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(25)).await,
+            }
+        }
     }
 }
 
@@ -318,7 +335,29 @@ where
     F: FnOnce() -> Result<T, StoreError> + Send + 'static,
 {
     let gate = KeychainGate::enter(&busy)?;
+    run_keychain_job_after_gate(timeout, gate, job).await
+}
 
+/// 等前一个钥匙串调用结束再进入。`get` / `set` / `delete` 用它；
+/// 同一个进程里的并发读取因此只会真正解密一次，后来者拿到闸门后会先命中缓存。
+async fn run_keychain_job_waiting<T, F>(busy: Arc<AtomicBool>, job: F) -> Result<T, StoreError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, StoreError> + Send + 'static,
+{
+    let gate = KeychainGate::enter_wait(&busy).await?;
+    run_keychain_job_after_gate(KEYCHAIN_TIMEOUT, gate, job).await
+}
+
+async fn run_keychain_job_after_gate<T, F>(
+    timeout: Duration,
+    gate: KeychainGate,
+    job: F,
+) -> Result<T, StoreError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, StoreError> + Send + 'static,
+{
     // 用独立的 OS 线程而不是 `spawn_blocking`：Security.framework 的调用一旦卡在
     // 系统授权框上就无法取消，而 Tokio 的 blocking pool 在 runtime 关闭时会等它，
     // 测试/退出路径会被一起拖住。独立线程超时后直接放弃即可，进程退出不等待。
@@ -432,7 +471,7 @@ impl SecretStore for KeyringSecretStore {
         let (cache_key, cache_value) = (key.to_string(), value.to_string());
         let key = key.to_string();
         let value = value.to_string();
-        let outcome = run_keychain_job(self.busy.clone(), move || {
+        let outcome = run_keychain_job_waiting(self.busy.clone(), move || {
             // 先删后建：条目的 ACL 绑定创建它的构建（ad-hoc 签名下是 cdhash）。
             // 原地 `set_password` 只改数据、不刷新 ACL，旧构建留下的条目会在
             // 下一次读取时弹授权框。删除是幂等的，也不会解密旧值。
@@ -469,7 +508,12 @@ impl SecretStore for KeyringSecretStore {
         let service = self.service.clone();
         let cache_key = key.to_string();
         let key = key.to_string();
-        let outcome = run_keychain_job(self.busy.clone(), move || {
+        let gate = KeychainGate::enter_wait(&self.busy).await?;
+        // 等闸门期间，前一个调用可能已经把值读进缓存；再查一次，避免第二个系统授权框。
+        if let Some(value) = self.cache.get(&cache_key) {
+            return Ok(Some(value));
+        }
+        let outcome = run_keychain_job_after_gate(KEYCHAIN_TIMEOUT, gate, move || {
             let entry = build_entry(&service, &key, "")?;
             match entry.get_password() {
                 Ok(value) => Ok(Some(value)),
@@ -516,7 +560,7 @@ impl SecretStore for KeyringSecretStore {
         let service = self.service.clone();
         let cache_key = key.to_string();
         let key = key.to_string();
-        let outcome = run_keychain_job(self.busy.clone(), move || {
+        let outcome = run_keychain_job_waiting(self.busy.clone(), move || {
             let entry = build_entry(&service, &key, "")?;
             match entry.delete_credential() {
                 Ok(()) => Ok(()),
@@ -699,6 +743,61 @@ mod tests {
         assert_eq!(error.params()["value"], "keychain_busy");
 
         first.await.unwrap().unwrap();
+    }
+
+    /// 并发等待：第二个调用不在第一个调用进行时直接失败，而是排队；
+    /// 第一个结束后它才拿到闸门。这样不会堆出第二个系统授权框。
+    #[tokio::test]
+    async fn keychain_gate_waiters_run_after_the_first_job_finishes() {
+        let busy = Arc::new(AtomicBool::new(false));
+        let first_busy = busy.clone();
+        let first = tokio::spawn(async move {
+            run_keychain_job_with(Duration::from_secs(5), first_busy, || {
+                std::thread::sleep(Duration::from_millis(200));
+                Ok::<(), StoreError>(())
+            })
+            .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let started = std::time::Instant::now();
+        run_keychain_job_waiting(busy, || Ok::<(), StoreError>(()))
+            .await
+            .unwrap();
+        assert!(
+            started.elapsed() >= Duration::from_millis(100),
+            "第二个调用必须等第一个结束，而不是立刻返回 busy"
+        );
+        first.await.unwrap().unwrap();
+    }
+
+    /// 等闸门期间前一个调用可能已经回填缓存；拿到闸门后必须再查一次，
+    /// 命中就直接返回，不能再走解密路径。
+    #[tokio::test]
+    async fn waiting_get_rechecks_cache_before_decrypting() {
+        let store = KeyringSecretStore::new("com.gaodekuai.geo.test.cache.wait");
+        store.busy.store(true, Ordering::SeqCst);
+        let cache = store.cache.clone();
+        let busy = store.busy.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            cache.insert("llm/wait", "sk-wait");
+            busy.store(false, Ordering::SeqCst);
+        });
+
+        let started = std::time::Instant::now();
+        assert_eq!(
+            store.get("llm/wait").await.unwrap().as_deref(),
+            Some("sk-wait")
+        );
+        assert!(
+            started.elapsed() >= Duration::from_millis(30),
+            "应先等闸门，再命中缓存"
+        );
+        assert!(
+            !store.busy.load(Ordering::SeqCst),
+            "命中缓存后闸门应已由等待者正常释放"
+        );
     }
 
     // -----------------------------------------------------------------------

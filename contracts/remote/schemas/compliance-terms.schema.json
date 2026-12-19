@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/compliance-terms.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/compliance-terms.schema.json",
   "title": "ComplianceTermsV1",
   "description": "广告法绝对化用语词库。🔴 客户端取「编译期内置 ∪ 远程」的**并集**：远程只能加严，**不能删除或放宽**内置词（防后台被攻破后放开红线）。",
   "type": "object",

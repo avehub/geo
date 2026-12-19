@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/privacy-facts.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/privacy-facts.schema.json",
   "title": "PrivacyFactsV1",
   "description": "隐私政策 §5（第三方清单）与 §6（数据外发触发条件）的**机器可读版**，供客户端\"权限与隐私\"页与官网同源渲染。",
   "type": "object",

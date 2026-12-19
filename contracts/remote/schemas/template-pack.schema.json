@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/template-pack.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/template-pack.schema.json",
   "title": "TemplatePackV1",
   "description": "模板包（prompt / 文章 / 关键词 / FAQ / 知识库 / 实体卡 / 报告白标）。按行业组织（产品定义 §5.3：制造、教培、法律、跨境电商）。",
   "type": "object",

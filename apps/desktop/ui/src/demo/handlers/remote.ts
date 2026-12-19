@@ -62,7 +62,7 @@ function noneItem(key: string): RemoteJsonItem {
 }
 
 export const remoteStatus = () => ({
-  base_url: 'https://geo_api.gaodekuai.com/client/v1',
+  base_url: 'https://geoapi.gaodekuai.com/client/v1',
   public_key_configured: false,
   last_sync: null,
   items: [],
@@ -112,8 +112,8 @@ export const remoteLegalIndex = () => noneItem('legal');
 export const remoteNoticeList = () => noneItem('notices');
 
 export const remoteEndpointConfig = () => ({
-  base_url: 'https://geo_api.gaodekuai.com/client/v1',
-  default_base_url: 'https://geo_api.gaodekuai.com/client/v1',
+  base_url: 'https://geoapi.gaodekuai.com/client/v1',
+  default_base_url: 'https://geoapi.gaodekuai.com/client/v1',
   public_key_configured: false,
   timeout_secs: 10,
 });

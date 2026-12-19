@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/notices.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/notices.schema.json",
   "title": "NoticesV1",
   "description": "应用内公告。🔴 客户端只读展示，**不做已读回执**（做了就是埋点，违反 DR-A1）。",
   "type": "object",

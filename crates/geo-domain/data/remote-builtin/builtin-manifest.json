@@ -20,9 +20,9 @@
     "privacy": {
       "file": "privacy.json",
       "version": 11,
-      "sha256": "0df8ab12f6552d4444c115805d5917e2d31f3a65c114e87ddbf5feb6534459c0",
+      "sha256": "8e1c8598cef17ce213cc04d2ef04bfbbceec58e691f7271cf004e80477571ef2",
       "source_path": "privacy/facts.json",
-      "bytes": 10703
+      "bytes": 10701
     },
     "providers": {
       "file": "providers.json",
@@ -41,9 +41,9 @@
     "release": {
       "file": "release.json",
       "version": 9,
-      "sha256": "ae6e5a5592b0aac662f6fcc0b22867c0665b6678209ff1f5c16635b037b16665",
+      "sha256": "58e2ff0cacecd121d4d5e7aea1d3eed8def98923e9b50c897f35d6fef45bd52d",
       "source_path": "releases/latest.json",
-      "bytes": 1074
+      "bytes": 1072
     },
     "rulepacks": {
       "file": "rulepacks.json",

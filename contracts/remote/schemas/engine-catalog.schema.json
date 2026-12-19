@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/engine-catalog.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/engine-catalog.schema.json",
   "title": "EngineCatalogV1",
   "description": "引擎目录（产品定义 §3.5 的引擎矩阵）。",
   "type": "object",

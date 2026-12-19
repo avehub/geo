@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/legal-index.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/legal-index.schema.json",
   "title": "LegalIndexV1",
   "description": "法务文档当前生效版本清单。客户端\"关于\"页与设置页的隐私文案**从这里取**，以实现发布规格 §5 要求的「隐私政策链接必须与安装包内展示的文本同源」。",
   "type": "object",

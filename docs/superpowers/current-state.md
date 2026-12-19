@@ -8,15 +8,21 @@
 
 > **2026-11-20 品牌更名**：展示名 `稿得快GEO` → `搞钱GEO`（英文展示名 `GQ-GEO`）；`productName`
 > 由 `gdk-geo` 改为 `GQ-GEO`，产物名随之变成 `GQ-GEO_*.dmg` / `GQ-GEO_*.exe` / `GQ-GEO_*.msix`。
-> **有意未改**：bundle identifier `com.gaodekuai.geo`、钥匙串 service、`geo_api.gaodekuai.com`、
-> MSIX Identity `F73A5A8D.GEO`、`~/.config/gdk-geo/` 凭据路径——它们是已装用户的数据目录/凭据/服务端
-> 契约，改名会丢数据或断更新。Store 侧保留名仍是 `稿得快GEO`；提交新包前需在 Partner Center 保留 `搞钱GEO`。
+> **有意未改**：bundle identifier `com.gaodekuai.geo`、钥匙串 service、MSIX Identity `F73A5A8D.GEO`、
+> `~/.config/gdk-geo/` 凭据路径——它们是已装用户的数据目录/凭据/服务端契约，改名会丢数据或断更新。
+> （数据面域名已于 2026-12-19 改为 `geoapi.gaodekuai.com`，见下一条。）Store 侧保留名仍是 `稿得快GEO`；提交新包前需在 Partner Center 保留 `搞钱GEO`。
+
+> **2026-12-19 域名去下划线（数据面 / 后台）**：`geo_api.gaodekuai.com` → `geoapi.gaodekuai.com`、
+> `geo_admin.gaodekuai.com` → `geoadmin.gaodekuai.com`。原因：CA/B Forum 只允许 LDH 字符，
+> 下划线域名无法签发任何公网证书（Let's Encrypt 直接 `rejectedIdentifier`）。桌面仓已同步 updater
+> endpoint、内置 release/privacy 快照及其 sha256、契约 `$id` 与 digests、开发脚本的生产端点守卫；
+> 后台仓、Nginx/ACME 配置与运维脚本同步改名。⚠️ DNS A 记录与服务器证书需按新域名重新配置。
 
 > **2026-12-02 应用名统一为 `搞钱GEO`**：产品负责人裁定不再保留英文别名 `GQ-GEO`。
 > `apps/desktop/src-tauri/tauri.conf.json` 的 `productName` 改为 `搞钱GEO`，macOS `.app` / DMG、
 > Windows NSIS 与 MSIX 产物名随之变为 `搞钱GEO_*`；前端 `common.appName` 的 zh-CN 与 en-US
 > 均取 `搞钱GEO`。`scripts/release-dmg.sh` 改为从 `tauri.conf.json` 读取 `productName`，不再硬编码。
-> **仍然不改**：bundle identifier `com.gaodekuai.geo`、`geo_api.gaodekuai.com`、MSIX `Identity/Name`、
+> **仍然不改**：bundle identifier `com.gaodekuai.geo`、MSIX `Identity/Name`、
 > 日志前缀 `gq-geo.log` 与 `~/.config/gdk-geo/` 等已装用户契约。MSIX 内部可执行文件名同步改为
 > `搞钱GEO.exe`（仅包内路径）；Store 提交前仍需在 Partner Center 保留 `搞钱GEO`。
 

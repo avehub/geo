@@ -17,7 +17,7 @@ import { makeAppSettings, PROVIDERS } from '../../test/fixtures';
 import type { RemoteStatus } from '../../api/types-remote';
 
 const DEGRADED: RemoteStatus = {
-  base_url: 'https://geo_api.gaodekuai.com/client/v1',
+  base_url: 'https://geoapi.gaodekuai.com/client/v1',
   public_key_configured: false,
   last_sync: {
     status: 'unavailable',

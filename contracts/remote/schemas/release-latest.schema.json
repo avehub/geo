@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/release-latest.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/release-latest.schema.json",
   "title": "ReleaseLatestV1",
   "description": "Tauri v2 updater 契约（plugins.updater.endpoints 指向本文件）。🔴 结构必须严格照 Tauri 官方格式，多一个字段它不认、少一个字段更新失败。",
   "type": "object",

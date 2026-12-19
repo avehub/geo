@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/manifest.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/manifest.schema.json",
   "title": "ManifestV1",
   "description": "数据面入口清单。🔴 这是数据面**唯一可变**的对象（其余产物带 @version 后缀、永不覆盖）；回滚 = 把它 rename 回旧快照。客户端流程：取本文件 → 比对本地版本 → 只拉变化项 → 逐项验 sha256+signature → 全部通过才生效。 🔴 新增 item key 属\"可选字段新增\"，前向兼容（老客户端遇到未知 key 只忽略并告警，不报错），因此 schema_version 保持 1；改已有字段语义才需要升版本 + 双跑期。",
   "type": "object",

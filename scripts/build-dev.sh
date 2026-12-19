@@ -39,7 +39,7 @@ echo "[build-dev] 生产公钥登记：${GDK_PROD_CONTENT_PUBLIC_KEY:+已登记}
 
 # 🔴 生产端点不得被注入到非生产构建里（否则 ① 就失去意义）
 case "$GDK_DATA_BASE_URL" in
-  *geo_api.gaodekuai.com*)
+  *geoapi.gaodekuai.com*)
     echo "🔴 拒绝：GDK_DATA_BASE_URL 指向**生产**数据面。生产构建请用 pnpm tauri build（不注入任何 GDK_*）。" >&2
     exit 2 ;;
 esac

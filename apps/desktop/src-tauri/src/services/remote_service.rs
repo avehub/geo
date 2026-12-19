@@ -39,7 +39,7 @@ use crate::error::{err_codes, IpcError};
 ///
 /// 🔴 这是"生产包只能拉生产服务"的那一半：CI 里不注入任何 `GDK_*`，
 /// 于是 [`DEFAULT_BASE_URL`] 恒等于本常量（有单测钉住）。
-pub const PROD_BASE_URL: &str = "https://geo_api.gaodekuai.com/client/v1";
+pub const PROD_BASE_URL: &str = "https://geoapi.gaodekuai.com/client/v1";
 
 /// 数据面根地址：构建期可由 `GDK_DATA_BASE_URL` 注入（非生产构建用）。
 ///
@@ -938,7 +938,7 @@ mod tests {
     fn default_endpoint_equals_production_when_no_env_injected() {
         // 🔴 "生产构建零行为变化"是第一验收项：CI 里不注入 GDK_*，
         //   这条断言就是回归网。改了它等于改了现网客户端的取数地址。
-        assert_eq!(PROD_BASE_URL, "https://geo_api.gaodekuai.com/client/v1");
+        assert_eq!(PROD_BASE_URL, "https://geoapi.gaodekuai.com/client/v1");
         assert_eq!(DEFAULT_BASE_URL, PROD_BASE_URL);
     }
 
@@ -996,8 +996,8 @@ mod tests {
     #[test]
     fn host_of_extracts_host_and_tolerates_garbage() {
         assert_eq!(
-            host_of("https://geo_api.gaodekuai.com/client/v1"),
-            "geo_api.gaodekuai.com"
+            host_of("https://geoapi.gaodekuai.com/client/v1"),
+            "geoapi.gaodekuai.com"
         );
         assert_eq!(
             host_of("https://geo-api-dev.gaodekuai.com:443/client/v1"),

@@ -32,7 +32,7 @@ Windows 11 开了 Smart App Control 会**直接拒绝运行**、下载页与隐�
 > **更名附注（2026-11-20）**：产品展示名 `稿得快GEO` → `搞钱GEO`（英文 `GQ-GEO`），`productName`
 > 改为 `GQ-GEO`，安装包与 app 文件名统一为 `GQ-GEO_*`。以下三类**不改**：① bundle identifier
 > `com.gaodekuai.geo`（已装用户的数据目录、钥匙串、macOS TCC 授权都绑在它上面）；② 服务端域名
-> `geo_api.gaodekuai.com`；③ MSIX `Identity/Name = F73A5A8D.GEO`（Partner Center 分配，改不了）。
+> `geoapi.gaodekuai.com`；③ MSIX `Identity/Name = F73A5A8D.GEO`（Partner Center 分配，改不了）。
 > 另外 `Properties/DisplayName` 必须与 Partner Center **保留的名称**逐字一致——`搞钱GEO` 需先重新保留，
 > 否则 MSIX 认证会失败。本文 2026-11-10 的实测记录保留当时产物名（`gdk-geo_0.1.0_*`）。
 >

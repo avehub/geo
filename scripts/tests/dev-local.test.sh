@@ -39,7 +39,7 @@ grep -qF "tauri.local.conf.json" <<<"$OUT" \
 # ---------- ② 拒绝生产端点 ----------
 if env -u GDK_LOCAL_CONTENT_PUBLIC_KEY -u GDK_CONTENT_PUBLIC_KEY \
   GDK_LOCAL_ADMIN_ENV="$TMP/admin.env" \
-  GDK_LOCAL_DATA_BASE_URL="https://geo_api.gaodekuai.com/client/v1" \
+  GDK_LOCAL_DATA_BASE_URL="https://geoapi.gaodekuai.com/client/v1" \
   "$S" --dry-run >/dev/null 2>&1; then
   fail "生产端点没有被拒绝"
 fi

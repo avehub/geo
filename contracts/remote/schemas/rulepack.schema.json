@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://geo_api.gaodekuai.com/schemas/rulepack.schema.json",
+  "$id": "https://geoapi.gaodekuai.com/schemas/rulepack.schema.json",
   "title": "RulepackV1",
   "description": "🔴🔴 引擎取数规则包 —— **只允许声明式数据，禁止任何形式的可执行内容**（裁定 DR-A4）。\n理由：客户端的浏览器自动化通道运行在**用户自己已登录的第三方平台会话**里（如百度站长）。远程下发脚本 == 把客户的第三方账号交给任何能篡改我方服务器/CDN/发布流程的人；同时违反隐私政策 §3.7（不读 Cookie、不调私有接口）与桌面仓 AGENTS 规则 11。\n三道门禁：① 本 schema 逐层 additionalProperties:false 且不存在任何脚本字段；② 后端 validate 用 FORBIDDEN_SCRIPT_PATTERNS 扫全文；③ 客户端解释器没有脚本执行入口。\n规则以**数据参数**传给编译期固化的通用提取器，绝不字符串拼接进脚本源码。",
   "type": "object",

@@ -128,7 +128,7 @@
       "action_zh": "检查更新（若开启）",
       "action_en": null,
       "data_leaving_zh": "应用版本号、操作系统与架构",
-      "recipient_zh": "我们的更新端点 geo_api.gaodekuai.com",
+      "recipient_zh": "我们的更新端点 geoapi.gaodekuai.com",
       "periodic": 0,
       "channel_scope": "all",
       "sort": 130
@@ -138,7 +138,7 @@
       "action_zh": "同步远程内容（引擎规则 / 模板 / 法务文档 / 合规词库）",
       "action_en": null,
       "data_leaving_zh": "当前应用版本、已缓存产物版本",
-      "recipient_zh": "我们的内容分发端点 geo_api.gaodekuai.com",
+      "recipient_zh": "我们的内容分发端点 geoapi.gaodekuai.com",
       "periodic": 0,
       "channel_scope": "all",
       "sort": 140

@@ -44,7 +44,7 @@ const ENVIRONMENT: AppEnvironment = {
 
 function stubRemote() {
   mockInvoke.stubAlways('remote_status', () => ({
-    base_url: 'https://geo_api.gaodekuai.com/client/v1',
+    base_url: 'https://geoapi.gaodekuai.com/client/v1',
     public_key_configured: true,
     last_sync: null,
     items: [

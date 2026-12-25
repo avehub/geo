@@ -9,17 +9,25 @@
  * skill 安装与导入、客服机器人整体推到二期。连置灰占位都不留：留一个点不动的入口，
  * 比不出现更容易被走查的人当成缺陷（spec §2）。判据在 `AboutSection.test.tsx`
  * ——中英两侧各扫一遍，出现「扩展 / skill / 客服机器人」任何一个就红。
+ *
+ * # 应用内升级（2026-12-25 · 飞书式升级流程）
+ * 「检查更新」只回答有没有新版；升级本身是「立即升级」→ 下载（带进度）并安装 →「重启升级」。
+ * 状态机在 `update-state.ts`、展示在 `UpdatePanel.tsx`，这里持有状态与动作。
+ * 规格：`docs/superpowers/specs/2026-12-25-in-app-update-flow-design.md`。
  */
 import { useRef, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Modal, Space, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { check } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
+import { check, type Update } from '@tauri-apps/plugin-updater';
 import { useTranslation } from 'react-i18next';
 
 import * as client from '../../api/client';
 import MarkdownDocument from '../../components/MarkdownDocument';
 import { runtime } from '../../api/runtime';
 import { describeIpcError } from '../../api/errors';
+import UpdatePanel from './UpdatePanel';
+import { errorMessage, isUpgrading, releaseOf, type UpdateState } from './update-state';
 import type { SectionProps } from './sections';
 
 export default function AboutSection(_props: SectionProps) {
@@ -57,35 +65,43 @@ export default function AboutSection(_props: SectionProps) {
   const updateSeq = useRef(0);
 
   /**
-   * 「检查更新」（DR-R8 / 0.2）。
+   * 「检查更新」+ 应用内升级（DR-R8 / 0.2 · 2026-12-25 补齐升级流程）。
    *
    * 🔴 失败**只提示、不阻塞**：断网、更新端点不可达、签名配置缺失都只落成一行
    *    warning，页面其余内容照常可用 —— 更新检查是便利功能，不是启动前置条件。
    * 🔴 不在前台轮询：只有用户点这个按钮才发一次请求（隐私政策 §6 的口径）。
+   *
+   * 升级流程（对照飞书客户端）：发现新版 → 「立即升级」下载并安装 → 「重启升级」重启应用。
+   * macOS / Linux 上 `install` 只把新包写回磁盘，必须重启进程才生效；Windows 的 `install`
+   * 会退出当前进程并由安装器自动重启，`ready` 那一步走不到。
    */
-  type UpdateCheck =
-    | { status: 'idle' }
-    | { status: 'available'; version: string; notes: string | null }
-    | { status: 'none' }
-    | { status: 'error'; message: string };
-  const [updateCheck, setUpdateCheck] = useState<UpdateCheck>({ status: 'idle' });
+  const [updateState, setUpdateState] = useState<UpdateState>({ status: 'idle' });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  // 升级流程要用的 `Update` 句柄（下载 / 安装能力都在它上面）：只活在 ref 里，不进 state。
+  const updateRef = useRef<Update | null>(null);
+  // 升级流程自己的序号：重新检查 / 重试时，让上一次还在途的下载回调失效。
+  const flowSeq = useRef(0);
 
   async function onCheckUpdate() {
+    if (isUpgrading(updateState.status)) return;
     // 两个结果区互斥：点「检查更新」时清掉上一次隐私政策的错误/结果，
     // 并让在途的隐私请求结果失效。
     const seq = ++updateSeq.current;
     ++policySeq.current;
+    // 还在途的升级流程立刻作废（例如失败后重试）。
+    ++flowSeq.current;
+    updateRef.current = null;
     setPolicyError(null);
-    setUpdateCheck({ status: 'idle' });
+    setUpdateState({ status: 'idle' });
     setCheckingUpdate(true);
     try {
       const update = await check();
       if (seq !== updateSeq.current) return;
       if (update === null) {
-        setUpdateCheck({ status: 'none' });
+        setUpdateState({ status: 'none' });
       } else {
-        setUpdateCheck({
+        updateRef.current = update;
+        setUpdateState({
           status: 'available',
           version: update.version,
           notes: update.body?.trim() ? update.body : null,
@@ -93,12 +109,67 @@ export default function AboutSection(_props: SectionProps) {
       }
     } catch (error) {
       if (seq !== updateSeq.current) return;
-      setUpdateCheck({
-        status: 'error',
-        message: error instanceof Error ? error.message : String(error),
-      });
+      setUpdateState({ status: 'checkFailed', message: errorMessage(error) });
     } finally {
       if (seq === updateSeq.current) setCheckingUpdate(false);
+    }
+  }
+
+  /** 「立即升级」：下载（带进度）→ 安装；完成后进入 `ready`，等用户点「重启升级」。 */
+  async function onStartUpdate() {
+    const update = updateRef.current;
+    const release = releaseOf(updateState);
+    // 只有「已发现新版」时才允许起跑：连点两下也只会跑一次下载。
+    if (update === null || release === null || updateState.status !== 'available') return;
+    const flow = ++flowSeq.current;
+    setUpdateState({
+      status: 'downloading',
+      version: release.version,
+      notes: release.notes,
+      downloaded: 0,
+      total: null,
+    });
+    try {
+      await update.download((event) => {
+        if (flow !== flowSeq.current) return;
+        if (event.event === 'Started') {
+          const total = event.data.contentLength ?? null;
+          setUpdateState((prev) => (prev.status === 'downloading' ? { ...prev, total } : prev));
+        } else if (event.event === 'Progress') {
+          setUpdateState((prev) =>
+            prev.status === 'downloading'
+              ? { ...prev, downloaded: prev.downloaded + event.data.chunkLength }
+              : prev,
+          );
+        }
+      });
+      if (flow !== flowSeq.current) return;
+      setUpdateState({ status: 'installing', version: release.version, notes: release.notes });
+      await update.install();
+      if (flow !== flowSeq.current) return;
+      setUpdateState({ status: 'ready', version: release.version, notes: release.notes });
+    } catch (error) {
+      if (flow !== flowSeq.current) return;
+      setUpdateState({
+        status: 'applyFailed',
+        version: release.version,
+        notes: release.notes,
+        message: errorMessage(error),
+      });
+    }
+  }
+
+  /** 「重启升级」：让新包生效。Windows 走不到这里（安装器会自己重启应用）。 */
+  async function onRestartUpdate() {
+    const release = releaseOf(updateState);
+    if (updateState.status !== 'ready' || release === null) return;
+    const flow = ++flowSeq.current;
+    setUpdateState({ status: 'restarting', ...release });
+    try {
+      await relaunch();
+    } catch (error) {
+      if (flow !== flowSeq.current) return;
+      setUpdateState({ status: 'applyFailed', ...release, message: errorMessage(error) });
     }
   }
   const locale = i18n.language === 'en-US' ? 'en-US' : 'zh-CN';
@@ -106,10 +177,14 @@ export default function AboutSection(_props: SectionProps) {
   async function openPolicy() {
     // 两个结果区互斥：打开政策时清掉上一次「检查更新」的结果，
     // 并让在途的更新请求结果失效（含 loading 态），避免同屏并存。
+    // 🔴 升级流程进行中（下载 / 安装 / 待重启）不清：那是用户主动开始的升级，不是一次检查结果。
     const seq = ++policySeq.current;
-    ++updateSeq.current;
-    setCheckingUpdate(false);
-    setUpdateCheck({ status: 'idle' });
+    if (!isUpgrading(updateState.status)) {
+      ++updateSeq.current;
+      setCheckingUpdate(false);
+      updateRef.current = null;
+      setUpdateState({ status: 'idle' });
+    }
     setPolicyError(null);
     try {
       let doc;
@@ -221,38 +296,23 @@ export default function AboutSection(_props: SectionProps) {
             <Space wrap>
               <Button onClick={() => void openPolicy()}>{t('settings.aboutExtra.openPrivacy')}</Button>
               {runtime === 'tauri' && (
-                <Button loading={checkingUpdate} onClick={() => void onCheckUpdate()}>
+                <Button
+                  loading={checkingUpdate}
+                  disabled={isUpgrading(updateState.status)}
+                  onClick={() => void onCheckUpdate()}
+                >
                   {checkingUpdate
                     ? t('settings.aboutExtra.checkingUpdate')
                     : t('settings.aboutExtra.checkUpdate')}
                 </Button>
               )}
             </Space>
-            {updateCheck.status === 'available' && (
-              <Space direction="vertical" size={2}>
-                <Typography.Text style={{ fontSize: 12 }}>
-                  {t('settings.aboutExtra.updateAvailable', { version: updateCheck.version })}
-                </Typography.Text>
-                {updateCheck.notes !== null && (
-                  <Typography.Paragraph
-                    type="secondary"
-                    style={{ fontSize: 12, marginBottom: 0, whiteSpace: 'pre-wrap' }}
-                  >
-                    {updateCheck.notes}
-                  </Typography.Paragraph>
-                )}
-              </Space>
-            )}
-            {updateCheck.status === 'none' && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {t('settings.aboutExtra.upToDate')}
-              </Typography.Text>
-            )}
-            {updateCheck.status === 'error' && (
-              <Typography.Text type="warning" style={{ fontSize: 12 }}>
-                {t('settings.aboutExtra.updateCheckFailed', { message: updateCheck.message })}
-              </Typography.Text>
-            )}
+            <UpdatePanel
+              state={updateState}
+              onStartUpdate={() => void onStartUpdate()}
+              onRestartUpdate={() => void onRestartUpdate()}
+              onRetryUpdate={() => void onCheckUpdate()}
+            />
             {policyError !== null && (
               <Typography.Text type="warning" style={{ fontSize: 12 }}>
                 {policyError}

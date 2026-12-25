@@ -14,8 +14,11 @@ import userEvent from '@testing-library/user-event';
 // 🔴 更新检查走 Tauri updater 插件；测试里只验证「按钮 → 状态 → 文案」，
 //    绝不联网、也绝不真的去读更新端点（AGENTS 硬性规则：测试禁止打真网络）。
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn() }));
+// 「重启升级」走 process 插件的 relaunch；测试里只验调用次数，绝不真的重启进程。
+vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: vi.fn() }));
 
 import { check } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
 import SettingsPage from '../SettingsPage';
 import { mockInvoke, type StubValue } from '../../test/invoke-mock';
 import { renderAtRoute } from '../../test/render';
@@ -487,5 +490,213 @@ describe('设置 · 关于段 · 检查更新（0.2 自动更新）', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
 
     expect(await screen.findByText(/up to date/i)).toBeInTheDocument();
+  });
+});
+
+/**
+ * 应用内升级（2026-12-25 · 飞书式升级流程）。
+ *
+ * 靶心：能检测到新版只是第一步，用户必须能**真的升上去**——
+ * 「立即升级」→ 下载进度 → 安装 → 「重启升级」→ 重启应用。
+ * 失败要如实说失败（不假装成功），重试能从头再来。
+ */
+type UpdateStub = {
+  version: string;
+  currentVersion: string;
+  body?: string;
+  download: (onEvent?: (event: unknown) => void) => Promise<void>;
+  install: () => Promise<void>;
+};
+
+function stubUpdate(overrides: Partial<UpdateStub> = {}): UpdateStub {
+  return {
+    version: '0.4.2',
+    currentVersion: '0.4.0',
+    body: '品牌名更正为稿钱GEO；补齐 macOS 自动更新产物与发布校验清单。',
+    download: vi.fn(async () => undefined),
+    install: vi.fn(async () => undefined),
+    ...overrides,
+  };
+}
+
+describe('设置 · 关于段 · 应用内升级（立即升级 → 进度 → 重启升级）', () => {
+  beforeEach(() => {
+    mockInvoke.reset();
+    vi.mocked(check).mockReset();
+    vi.mocked(relaunch).mockReset();
+  });
+
+  it('🔴 发现新版：给出「立即升级」按钮，而不是只给一行文字', async () => {
+    stub();
+    vi.mocked(check).mockResolvedValue(stubUpdate() as never);
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+
+    expect(await screen.findByRole('button', { name: '立即升级' })).toBeInTheDocument();
+  });
+
+  it('🔴 点「立即升级」：下载进度百分比 → 安装 → 给出「重启升级」', async () => {
+    stub();
+    let emit: ((event: unknown) => void) | undefined;
+    let finishDownload!: () => void;
+    let finishInstall!: () => void;
+    const update = stubUpdate({
+      download: vi.fn((onEvent?: (event: unknown) => void) => {
+        emit = onEvent;
+        return new Promise<void>((resolve) => {
+          finishDownload = resolve;
+        });
+      }),
+      install: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishInstall = resolve;
+          }),
+      ),
+    });
+    vi.mocked(check).mockResolvedValue(update as never);
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    await userEvent.click(await screen.findByRole('button', { name: '立即升级' }));
+
+    emit?.({ event: 'Started', data: { contentLength: 2000 } });
+    emit?.({ event: 'Progress', data: { chunkLength: 500 } });
+    expect(await screen.findByText(/正在下载更新 25%/)).toBeInTheDocument();
+    expect(screen.getByText(/500 B \/ 2\.0 KB/)).toBeInTheDocument();
+
+    finishDownload();
+    expect(await screen.findByText('正在安装更新…')).toBeInTheDocument();
+    expect(update.install).toHaveBeenCalledTimes(1);
+
+    finishInstall();
+    expect(await screen.findByText('更新已安装，重启应用后生效。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重启升级' })).toBeInTheDocument();
+  });
+
+  it('总大小未知时只说正在下载（不编造百分比）', async () => {
+    stub();
+    let emit: ((event: unknown) => void) | undefined;
+    let finishDownload!: () => void;
+    const update = stubUpdate({
+      download: vi.fn((onEvent?: (event: unknown) => void) => {
+        emit = onEvent;
+        return new Promise<void>((resolve) => {
+          finishDownload = resolve;
+        });
+      }),
+    });
+    vi.mocked(check).mockResolvedValue(update as never);
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    await userEvent.click(await screen.findByRole('button', { name: '立即升级' }));
+
+    emit?.({ event: 'Started', data: {} });
+    emit?.({ event: 'Progress', data: { chunkLength: 500 } });
+
+    expect(await screen.findByText('正在下载更新…（已下载 500 B）')).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).toBeNull();
+    finishDownload();
+  });
+
+  it('🔴 点「重启升级」：调用 relaunch 重启应用', async () => {
+    stub();
+    vi.mocked(relaunch).mockResolvedValue(undefined);
+    vi.mocked(check).mockResolvedValue(stubUpdate() as never);
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    await userEvent.click(await screen.findByRole('button', { name: '立即升级' }));
+    await userEvent.click(await screen.findByRole('button', { name: '重启升级' }));
+
+    expect(relaunch).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('正在重启应用…')).toBeInTheDocument();
+  });
+
+  it('🔴 下载失败：如实报错、不假装成功；「重试」重新检查后可以再升', async () => {
+    stub();
+    const update = stubUpdate({
+      download: vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    });
+    vi.mocked(check).mockResolvedValue(update as never);
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    await userEvent.click(await screen.findByRole('button', { name: '立即升级' }));
+
+    expect(await screen.findByText(/更新失败：network down/)).toBeInTheDocument();
+    expect(update.install).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '重启升级' })).toBeNull();
+
+    vi.mocked(check).mockResolvedValue(stubUpdate() as never);
+    // antd 在两个汉字的按钮里会自动插空格（`重试` → `重 试`），按可访问名用正则匹配。
+    await userEvent.click(screen.getByRole('button', { name: /重\s*试/ }));
+
+    expect(await screen.findByRole('button', { name: '立即升级' })).toBeInTheDocument();
+    expect(screen.queryByText(/更新失败/)).toBeNull();
+  });
+
+  it('🔴 下载中：「检查更新」禁用，点隐私政策也不清掉升级进度', async () => {
+    stub();
+    mockInvoke.stubAlways('remote_legal_get', () => ({
+      key: 'legal:privacy_policy:zh-CN',
+      version: 1,
+      sha256: '',
+      source: 'remote',
+      accepted_at: '2026-12-19T00:00:00Z',
+      degraded: false,
+      title: '隐私政策',
+      text: '这是本地发布的正文。',
+    }));
+    let finishDownload!: () => void;
+    const update = stubUpdate({
+      download: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishDownload = resolve;
+          }),
+      ),
+    });
+    vi.mocked(check).mockResolvedValue(update as never);
+    renderAbout();
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: '检查更新' }));
+    await userEvent.click(await screen.findByRole('button', { name: '立即升级' }));
+
+    expect(screen.getByRole('button', { name: '检查更新' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: '隐私政策' }));
+    expect(await screen.findByText('这是本地发布的正文。')).toBeInTheDocument();
+    expect(screen.getByText(/正在下载更新/)).toBeInTheDocument();
+
+    finishDownload();
+    expect(await screen.findByText('更新已安装，重启应用后生效。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '检查更新' })).toBeDisabled();
+  });
+
+  it('en-US：升级流程文案是英文', async () => {
+    stub();
+    vi.mocked(relaunch).mockResolvedValue(undefined);
+    vi.mocked(check).mockResolvedValue(stubUpdate() as never);
+    renderAbout('en-US');
+    await screen.findByText('9.9.9');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+
+    expect(
+      await screen.findByText('The update is installed. Restart the app to apply it.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart to update' })).toBeInTheDocument();
   });
 });

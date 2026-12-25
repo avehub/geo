@@ -336,6 +336,16 @@ const settings = {
     upToDate: '已是最新版本。',
     updateAvailable: '发现新版本 {{version}}。',
     updateCheckFailed: '检查更新失败：{{message}}',
+    // 应用内升级（2026-12-25 · 飞书式升级流程：立即升级 → 进度 → 重启升级）
+    startUpdate: '立即升级',
+    updateDownloading: '正在下载更新 {{percent}}%（{{downloaded}} / {{total}}）',
+    updateDownloadingUnknown: '正在下载更新…（已下载 {{downloaded}}）',
+    updateInstalling: '正在安装更新…',
+    updateReady: '更新已安装，重启应用后生效。',
+    restartUpdate: '重启升级',
+    updateRestarting: '正在重启应用…',
+    updateFailed: '更新失败：{{message}}',
+    retryUpdate: '重试',
   },
 
   page: {

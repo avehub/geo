@@ -80,6 +80,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // 「重启升级」：macOS / Linux 上 updater 的 install 只替换磁盘上的包，
+        // 必须重启进程才生效（Windows 由安装器自己重启，不经过这里）。
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             // 日志先于业务初始化：迁移与钥匙串失败时才有据可查。
             init_logging(&app.path().app_log_dir()?);

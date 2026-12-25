@@ -267,6 +267,15 @@ const settings: ResourceBundle['settings'] = {
     upToDate: 'You are up to date.',
     updateAvailable: 'New version available: {{version}}.',
     updateCheckFailed: 'Update check failed: {{message}}',
+    startUpdate: 'Update now',
+    updateDownloading: 'Downloading update {{percent}}% ({{downloaded}} / {{total}})',
+    updateDownloadingUnknown: 'Downloading update… ({{downloaded}} downloaded)',
+    updateInstalling: 'Installing update…',
+    updateReady: 'The update is installed. Restart the app to apply it.',
+    restartUpdate: 'Restart to update',
+    updateRestarting: 'Restarting the app…',
+    updateFailed: 'Update failed: {{message}}',
+    retryUpdate: 'Retry',
   },
 
   page: {

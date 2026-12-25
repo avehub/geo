@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口默认权限：核心 API + 文件对话框 + 打开外部链接",
+  "description": "主窗口默认权限：核心 API + 文件对话框 + 打开外部链接 + 自动更新 + 重启应用",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "dialog:default",
     "opener:default",
+    "process:default",
     "updater:default"
   ]
 }

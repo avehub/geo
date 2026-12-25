@@ -6,6 +6,18 @@
 >
 > **更新纪律**：命令增删时同步本文「当前命令面」表与差异台账；不要把未发生或无法验证的状态写进来。
 
+> **2026-12-25 应用内升级（飞书式升级流程，无命令变更）**：此前「设置 → 关于 → 检查更新」只能
+> 发现新版本（一行文字 + 更新日志），**没有升级入口**。现按飞书客户端逻辑补齐：
+> 发现新版 →「立即升级」（`tauri-plugin-updater` 的 `download` 带进度 → `install`）→
+> 「重启升级」（`tauri-plugin-process` 的 `relaunch`，Windows 由安装器自动重启）。
+> 新增 `pages/settings/update-state.ts`（状态机）与 `pages/settings/UpdatePanel.tsx`（纯展示），
+> `AboutSection.tsx` 持有状态与动作；文案全走 `settings.aboutExtra.*` 双语词条。
+> 升级进行中禁用「检查更新」，打开隐私政策不清升级进度。仍**不自动检查、不轮询**（隐私政策 §3.3 口径）。
+> 依赖 / 权限：`@tauri-apps/plugin-process` + `tauri-plugin-process` + capability `process:default`。
+> 命令面仍 **122 条**（demo 后端与 Rust 注册零改动；入口仅 `runtime === 'tauri'` 渲染）。
+> 规格：`docs/superpowers/specs/2026-12-25-in-app-update-flow-design.md`。
+> ⚠ 待办：法务文本补「立即升级会从更新端点下载安装包」；真机 0.4.0 → 0.4.2 实测一次。
+
 > **2026-12-19 品牌用字更正（现名 `稿钱GEO`）**：展示名由旧用字 `搞钱GEO` 更正为 `稿钱GEO`，
 > 全仓 49 个文件 123 处同步替换——含 `tauri.conf.json` 的 `productName` 与窗口标题、DEV / LOCAL
 > 配置、MSIX `DisplayName` 与包内可执行文件名、发布流水线与 Release 正文模板里的产物名

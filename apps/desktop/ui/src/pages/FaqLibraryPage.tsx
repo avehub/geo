@@ -167,7 +167,7 @@ export default function FaqLibraryPage() {
 
   const generateMutation = useMutation({
     mutationFn: (options: FaqGenerateOptions) => library.faqGenerate(projectId, options),
-    onSuccess: (added) => {
+    onSuccess: (added, options) => {
       if (added.length === 0) {
         message.info(
           t(
@@ -176,6 +176,9 @@ export default function FaqLibraryPage() {
               : 'library.faq.generatedNoneLive',
           ),
         );
+      } else if (runtime !== 'demo' && added.length < options.target_count) {
+        // 桌面端缺依据的意图走 skipped、占位答案与重复问题会被丢弃 ⇒ 条数可能少于请求值
+        message.success(t('library.faq.generatedPartialLive', { total: added.length }));
       } else {
         message.success(t('library.faq.generated', { total: added.length }));
       }

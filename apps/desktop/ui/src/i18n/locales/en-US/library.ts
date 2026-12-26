@@ -132,6 +132,10 @@ const library: ResourceBundle['library'] = {
     requiredQuestion: 'Enter the question',
     requiredAnswer: 'Enter the answer',
     complianceUnchecked: 'Compliance scan not run',
+    liveNote:
+      'Intents without verified facts are skipped instead of producing placeholder answers; generated items start as pending manual review.',
+    generatedPartialLive:
+      'Generated {{total}} FAQ entries; the rest were skipped for missing verified facts or duplicates',
     exportDisabled:
       'Nothing to export: the JSON-LD only includes entries that passed review.',
     jsonldTitle: 'FAQPage structured data preview',

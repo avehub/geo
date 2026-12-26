@@ -2,18 +2,24 @@
 //!
 //! 五条命令：`faq_list` / `faq_add` / `faq_update` / `faq_delete` / `faq_generate`。
 //! 生成走模型成文 + 广告法红线扫描（命中整批拒绝），产物一律 `generated` + `pending_review`。
+//!
+//! 生成任务书见 `docs/superpowers/specs/2026-11-19-generation-grounding-design.md` §7：
+//! 缺依据的意图走 `skipped`，不写「资料现状 / 建议核验步骤」式占位答案；服务端再用
+//! [`geo_domain::faq::is_gap_answer`] / [`geo_domain::faq::normalize_question`] /
+//! [`geo_domain::faq::clean_category`] 兜底（Prompt 不保证 100%）。
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use geo_domain::{
-    compliance, ContentStatus, FaqDraft, FaqId, FaqItem, GeoError, IntentCategory, LibrarySource,
-    ProjectId,
+    compliance, faq, ContentStatus, FaqDraft, FaqId, FaqItem, GeoError, IntentCategory,
+    KeywordKind, LibrarySource, ProjectId,
 };
 use geo_llm::{chat_json, ChatMessage, ChatRequest, LlmClient, LlmError};
 use geo_store::{
-    EntityCardRepo, FaqRepo, KbRepo, ProjectRepo, SecretStore, SettingsRepo, StoreError,
+    EntityCardRepo, FaqRepo, KbRepo, KeywordRepo, ProjectRepo, SecretStore, SettingsRepo,
+    StoreError,
 };
 use serde::Deserialize;
 use sqlx::SqlitePool;
@@ -40,9 +46,63 @@ struct FaqCandidate {
     intent: String,
 }
 
+/// 模型回填的「缺依据意图」：某个意图没有可引用事实时写这里，不写占位答案。
+#[derive(Debug, Deserialize)]
+struct FaqSkipped {
+    #[serde(default)]
+    intent: String,
+    #[serde(default)]
+    missing: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct FaqCandidates {
     items: Vec<FaqCandidate>,
+    /// 老响应 / 测试脚本里的 JSON 没有这个数组也能解析（缺省为空）。
+    #[serde(default)]
+    skipped: Vec<FaqSkipped>,
+}
+
+/// 提示词里最多列多少条已有问题（去重依据）；更早的条目靠服务端规范化去重兜底。
+const EXISTING_QUESTIONS_IN_PROMPT: usize = 80;
+/// 提示词里最多带多少条关键词库里的「问题词」作为参考问法。
+const REFERENCE_QUESTIONS_MAX: usize = 20;
+
+/// 已有问题压成一行一条；超出上限时注明还有多少条未列出。
+fn format_existing_questions(questions: &[&str]) -> String {
+    if questions.is_empty() {
+        return "无".to_string();
+    }
+    let mut lines = questions
+        .iter()
+        .take(EXISTING_QUESTIONS_IN_PROMPT)
+        .map(|question| format!("- {question}"))
+        .collect::<Vec<_>>();
+    if questions.len() > EXISTING_QUESTIONS_IN_PROMPT {
+        lines.push(format!(
+            "（另有 {} 条未列出）",
+            questions.len() - EXISTING_QUESTIONS_IN_PROMPT
+        ));
+    }
+    lines.join("\n")
+}
+
+/// 库里已有分类（去重、排序）用顿号拼接；没有就写「无」。
+fn format_existing_categories(existing: &[FaqItem]) -> String {
+    let mut categories = existing
+        .iter()
+        .filter_map(|item| item.category.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    categories.sort();
+    categories.dedup();
+    if categories.is_empty() {
+        "无".to_string()
+    } else {
+        categories.join("、")
+    }
 }
 
 #[derive(Clone)]
@@ -180,19 +240,25 @@ impl FaqService {
             .get(project_id)
             .await?;
         let existing = self.faqs().list_by_project(project_id).await?;
-
-        // 🔴 同时给中文标签与稳定 id：模型据此回填 `intent`，后端契约只认后者。
-        let intents = options
-            .intents
+        // 关键词库里的「问题词」= 用户真实会问的角度，带进提示词当参考问法。
+        let keywords = KeywordRepo::new(self.pool.clone())
+            .list_by_project(project_id)
+            .await?;
+        let reference = keywords
             .iter()
-            .map(|intent| format!("{}（{}）", intent.label_zh(), intent.as_str()))
+            .filter(|keyword| keyword.kind == KeywordKind::Question)
+            .map(|keyword| format!("- {}", keyword.text.trim()))
+            .filter(|line| line.chars().count() > 2)
+            .take(REFERENCE_QUESTIONS_MAX)
             .collect::<Vec<_>>()
-            .join("、");
-        let existing_questions = existing
-            .iter()
-            .map(|item| item.question.as_str())
-            .collect::<Vec<_>>()
-            .join("、");
+            .join("\n");
+        let existing_questions = format_existing_questions(
+            &existing
+                .iter()
+                .map(|item| item.question.as_str())
+                .collect::<Vec<_>>(),
+        );
+        let existing_categories = format_existing_categories(&existing);
         let kb_entries = KbRepo::new(self.pool.clone())
             .list_by_project(project_id)
             .await?;
@@ -215,16 +281,20 @@ impl FaqService {
             &project,
             &grounding,
             &existing_questions,
-            &intents,
+            &existing_categories,
+            &reference,
+            &options.intents,
             target,
         );
         let request = ChatRequest::new(vec![
             ChatMessage::system(
                 "你是 GEO 内容编辑。只输出 JSON，结构为 \
                  {\"items\":[{\"question\":\"...\",\"answer_markdown\":\"...\",\
-                 \"category\":\"...\",\"intent\":\"...\"}]}；intent 只能取 \
+                 \"category\":\"...\",\"intent\":\"...\"}],\
+                 \"skipped\":[{\"intent\":\"...\",\"missing\":\"...\"}]}；intent 只能取 \
                  category_awareness、purchase_recommendation、brand_comparison、pricing_plan、\
-                 local_service、after_sales_reputation、professional_long_tail。",
+                 local_service、after_sales_reputation、professional_long_tail。\
+                 缺依据的意图写进 skipped，不要写成“资料现状 / 未提供 / 建议核验步骤”式占位答案。",
             ),
             ChatMessage::user(prompt),
         ])
@@ -243,8 +313,28 @@ impl FaqService {
             })
             .await?;
 
+        if !candidates.skipped.is_empty() {
+            let summary = candidates
+                .skipped
+                .iter()
+                .map(|item| format!("{}（{}）", item.intent.trim(), item.missing.trim()))
+                .collect::<Vec<_>>()
+                .join("、");
+            tracing::info!(
+                project_id = %project_id,
+                skipped_count = candidates.skipped.len(),
+                skipped = %summary.chars().take(200).collect::<String>(),
+                "FAQ 生成跳过缺少依据的意图，未写入占位答案"
+            );
+        }
+
         let start = self.faqs().next_position(project_id).await?;
-        let mut seen: HashSet<String> = existing.into_iter().map(|item| item.question).collect();
+        // 去重按规范化 key（去标点 / 空白、统一大小写），不是逐字相等。
+        let mut seen: HashSet<String> = existing
+            .into_iter()
+            .map(|item| faq::normalize_question(&item.question))
+            .filter(|key| !key.is_empty())
+            .collect();
         let mut created = Vec::new();
         for candidate in candidates.items {
             if created.len() >= target {
@@ -259,10 +349,21 @@ impl FaqService {
                 continue;
             }
             let question = candidate.question.trim().to_string();
-            if question.is_empty() || !seen.insert(question.clone()) {
+            let key = faq::normalize_question(&question);
+            if key.is_empty() || !seen.insert(key) {
                 continue;
             }
             let answer = candidate.answer_markdown.trim().to_string();
+            // 「资料现状 / 建议核验步骤 / 请访问官网」式占位答案不能发布、也过不了人工审核：
+            // 落库前丢弃（Prompt 已禁止，这里是服务端保险丝）。
+            if faq::is_gap_answer(&answer) {
+                tracing::info!(
+                    project_id = %project_id,
+                    intent = %intent.as_str(),
+                    "FAQ 候选是资料缺口占位答案，已丢弃"
+                );
+                continue;
+            }
             if !compliance::is_clean(&question) {
                 return Err(compliance_violation(&question));
             }
@@ -274,10 +375,8 @@ impl FaqService {
                 project_id,
                 question,
                 answer_markdown: answer,
-                category: candidate
-                    .category
-                    .map(|value| value.trim().to_string())
-                    .filter(|value| !value.is_empty()),
+                // 模型常把意图标签照抄成 category；与意图同名视同没给。
+                category: faq::clean_category(candidate.category.as_deref(), intent),
                 intent,
                 status: ContentStatus::PendingReview,
                 source: LibrarySource::Generated,

@@ -1,4 +1,4 @@
-import { Form, InputNumber, Modal, Select, Typography } from 'antd';
+import { Alert, Form, InputNumber, Modal, Select, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import { runtime } from '../api/runtime';
@@ -40,6 +40,14 @@ export default function FaqGenerateModal({ generating, onCancel, onGenerate }: F
           .catch(() => undefined);
       }}
     >
+      {runtime === 'tauri' ? (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('library.faq.liveNote')}
+        />
+      ) : null}
       <Form<FaqGenerateOptions>
         form={form}
         layout="vertical"

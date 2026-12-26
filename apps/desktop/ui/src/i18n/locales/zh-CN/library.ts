@@ -137,6 +137,10 @@ const library = {
     requiredQuestion: '请填写问题',
     requiredAnswer: '请填写答案',
     complianceUnchecked: '未执行合规扫描',
+    liveNote:
+      '缺少已核实依据的意图会被跳过，不会写成占位答案；生成内容默认待人工审核，采用前请人工核对。',
+    generatedPartialLive:
+      '已生成 {{total}} 条常见问题；其余因缺少已核实依据或与已有问题重复被跳过',
     exportDisabled: '没有「已通过」的问答可导出：JSON-LD 只收录人工审核通过的条目。',
     jsonldTitle: 'FAQPage 结构化数据预览',
     jsonldHint: '把这段 JSON-LD 放进官网页面的 head 里，搜索引擎与 AI 助手可以直接读取问答对。',

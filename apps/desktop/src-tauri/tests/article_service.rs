@@ -8,14 +8,15 @@ use std::sync::Arc;
 use geo_domain::{
     ArticleDirectionDraft, ArticleDirectionStatus, ArticleListQuery, ArticleReviewRequest,
     ArticleScheduleDraft, ArticleSource, ArticleStatus, ArticleTemplateBindings,
-    ArticleTemplateDraft, ProjectId,
+    ArticleTemplateDraft, KbEntryDraft, KbEntryKind, KbModule, ProjectId,
 };
 use geo_store::{SecretStore, StoreError};
 use support::{
-    now, openai_response, sample_draft, state_with_bodies, test_fetcher, OfflineTransport,
+    now, openai_response, sample_draft, state_with_bodies, state_with_transport, test_fetcher,
+    OfflineTransport, ScriptedTransport,
 };
 
-use geo_desktop_lib::services::{ArticleService, ProjectService};
+use geo_desktop_lib::services::{ArticleService, KbService, ProjectService};
 use geo_desktop_lib::state::{AppState, LlmFactory};
 
 async fn seed_project(state: &geo_desktop_lib::state::AppState) -> ProjectId {
@@ -341,6 +342,102 @@ async fn schedule_run_generates_pending_article_and_accounts_once() {
         .await
         .expect("模板立即生成");
     assert!(manual.is_empty(), "预置标题已存在");
+}
+
+#[tokio::test]
+async fn article_prompt_carries_direction_and_bindings_and_focuses_kb_retrieval() {
+    let transport = ScriptedTransport::new(vec![openai_response(
+        &serde_json::json!({
+            "title": "高盐雾工况选型文章",
+            "body_markdown": "## 结论\n\n按工况选型。"
+        })
+        .to_string(),
+    )]);
+    let (state, _server, _secrets) = state_with_transport(transport.clone()).await;
+    let project_id = seed_project(&state).await;
+    let service = ArticleService::from_state(&state);
+    let direction = service
+        .add_direction(
+            project_id,
+            ArticleDirectionDraft {
+                title: Some("沿海高盐雾选型".to_string()),
+                summary: Some("写给沿海养殖场设备负责人".to_string()),
+                ..ArticleDirectionDraft::default()
+            },
+            now(),
+        )
+        .await
+        .expect("建方向");
+
+    let kb = KbService::from_state(&state);
+    let entries = kb
+        .add(
+            project_id,
+            vec![
+                KbEntryDraft {
+                    module: KbModule::SellingPoint,
+                    kind: KbEntryKind::Text,
+                    title: "一般公司介绍".to_string(),
+                    body_markdown: "公司长期服务制造业客户。".to_string(),
+                    url: None,
+                    mime: None,
+                    tags: vec![],
+                    scenario: None,
+                    source: None,
+                    status: None,
+                },
+                KbEntryDraft {
+                    module: KbModule::SellingPoint,
+                    kind: KbEntryKind::Text,
+                    title: "高盐雾泵体说明".to_string(),
+                    body_markdown: "高盐雾环境建议使用双相不锈钢泵体。".to_string(),
+                    url: None,
+                    mime: None,
+                    tags: vec![],
+                    scenario: None,
+                    source: None,
+                    status: None,
+                },
+            ],
+            now(),
+        )
+        .await
+        .expect("加知识");
+    kb.verify(
+        project_id,
+        entries.into_iter().map(|entry| entry.id).collect(),
+        now(),
+    )
+    .await
+    .expect("核实知识");
+
+    let mut draft = template_draft(&direction.id);
+    draft.prompt_template = "分析 {{brand}} 的 {{product}}".to_string();
+    draft.slots = vec!["brand".to_string(), "product".to_string()];
+    draft.bindings = ArticleTemplateBindings {
+        product_names: vec!["耐腐蚀泵".to_string()],
+        keyword_texts: vec!["高盐雾".to_string()],
+        audience: Some("沿海养殖场设备负责人".to_string()),
+    };
+    draft.kb_modules = vec!["selling_point".to_string()];
+    let template = service
+        .save_template(project_id, draft, now())
+        .await
+        .expect("建模板");
+    service
+        .run_schedule(project_id, None, Some(template.id), now())
+        .await
+        .expect("生成文章");
+
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 1);
+    let body = &requests[0].body;
+    assert!(body.contains("沿海高盐雾选型"), "{body}");
+    assert!(body.contains("写给沿海养殖场设备负责人"), "{body}");
+    assert!(body.contains("沿海养殖场设备负责人"), "{body}");
+    let hot = body.find("高盐雾泵体说明").expect("相关条目进入上下文");
+    let cold = body.find("一般公司介绍").expect("普通条目进入上下文");
+    assert!(hot < cold, "当前文章任务命中的知识应排在前面：{body}");
 }
 
 #[tokio::test]

@@ -61,6 +61,8 @@ struct KbCandidate {
 #[derive(Debug, Deserialize)]
 struct KbCandidates {
     items: Vec<KbCandidate>,
+    #[serde(default)]
+    gaps: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -272,7 +274,7 @@ impl KbService {
             super::generation::kb_prompt(&project, &grounding, &existing_titles, &modules, target);
         let request = ChatRequest::new(vec![
             ChatMessage::system(
-                "你是 GEO 知识库编辑。只输出 JSON，结构为 {\"items\":[{\"module\":\"...\",\"kind\":\"...\",\"title\":\"...\",\"body_markdown\":\"...\",\"scenario\":null}]}。",
+                "你是 GEO 知识库编辑，只输出知识卡而不是文章。只输出 JSON，结构为 {\"items\":[{\"module\":\"...\",\"kind\":\"...\",\"title\":\"...\",\"body_markdown\":\"...\",\"scenario\":null}],\"gaps\":[\"缺少的资料\"]}。资料缺口只放 gaps，不要写成知识条目。",
             ),
             ChatMessage::user(prompt),
         ])
@@ -291,6 +293,13 @@ impl KbService {
             })
             .await?;
 
+        if !candidates.gaps.is_empty() {
+            tracing::info!(
+                project_id = %project_id,
+                gap_count = candidates.gaps.len(),
+                "知识生成返回资料缺口，未写入知识库"
+            );
+        }
         let start = self.entries().next_position(project_id).await?;
         let mut seen: HashSet<String> = existing.into_iter().map(|entry| entry.title).collect();
         let mut created = Vec::new();

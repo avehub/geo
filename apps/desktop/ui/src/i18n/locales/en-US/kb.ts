@@ -169,8 +169,10 @@ const kb = {
     empty: 'No preset corpus for the selected modules; pick others or add manually',
     done: 'Generated {{added}} entries, pending review',
     demoNote: 'Demo mode does not call a model: rows come verbatim from a preset pool; no compliance scan runs.',
-    liveNote: 'Generated entries start as pending manual review; a batch is rejected when it hits an advertising-law red-line term.',
-    reviewNote: 'Generated entries start as pending manual review; verify them before use.',
+    liveNote:
+      'Generates reusable knowledge entries, not articles; missing-information gaps are not saved. Generated entries start as pending manual review; a batch is rejected when it hits an advertising-law red-line term.',
+    reviewNote:
+      'Generates reusable knowledge entries, not articles; missing-information gaps are not saved. Generated entries start as pending manual review; verify them before use.',
   },
 
   export: {

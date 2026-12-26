@@ -487,7 +487,7 @@ impl ArticleService {
         } else {
             template.kb_modules.clone()
         };
-        let focus = geo_domain::grounding::focus_terms(&project, card.as_ref());
+        let focus = article_focus_terms(&project, card.as_ref(), &direction, &template);
         let grounding =
             geo_domain::grounding::Grounding::build(geo_domain::grounding::GroundingInput {
                 project: &project,
@@ -503,7 +503,9 @@ impl ArticleService {
             grounding = %grounding.summary_zh(),
             "文章生成上下文已装配"
         );
-        let prompt = super::generation::article_prompt(&project, &rendered, &template, &grounding);
+        let prompt = super::generation::article_prompt(
+            &project, &rendered, &template, &direction, &grounding,
+        );
         let request = ChatRequest::new(vec![
             ChatMessage::system("你是 GEO 内容编辑，只输出 JSON，不输出解释。"),
             ChatMessage::user(prompt),
@@ -748,6 +750,26 @@ fn dedupe_modules(raw: &[String]) -> Vec<KbModule> {
         })
         .filter(|module| seen.insert(module.as_str()))
         .collect()
+}
+
+fn article_focus_terms(
+    project: &geo_domain::Project,
+    card: Option<&geo_domain::EntityCard>,
+    direction: &ArticleDirection,
+    template: &ArticleTemplate,
+) -> Vec<String> {
+    let mut terms = geo_domain::grounding::focus_terms(project, card);
+    terms.push(direction.title.clone());
+    terms.push(direction.summary.clone());
+    terms.extend(template.bindings.product_names.iter().cloned());
+    terms.extend(template.bindings.keyword_texts.iter().cloned());
+    if let Some(audience) = template.bindings.audience.as_deref() {
+        terms.push(audience.to_string());
+    }
+    terms.retain(|term| term.trim().chars().count() >= 2);
+    terms.sort();
+    terms.dedup();
+    terms
 }
 
 fn clean_bindings(bindings: ArticleTemplateBindings) -> ArticleTemplateBindings {

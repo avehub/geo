@@ -6,7 +6,9 @@
 //! `geo_domain::grounding` 里完成。五个入口共享同一段 `【引用规则】`，
 //! 避免各服务自己漏掉「不得编造」那条约束。
 
-use geo_domain::{compliance, ArticleTemplate, Grounding, IntentCategory, Project};
+use geo_domain::{
+    compliance, ArticleDirection, ArticleTemplate, Grounding, IntentCategory, Project,
+};
 
 /// 五个生成入口共用的合规写作规则。
 ///
@@ -90,10 +92,19 @@ pub(crate) fn kb_prompt(
         "企业：{brand}；行业：{industry}；地区：{region}；官网：{website}\n\
          {grounding}\n\
          已有标题（不要重复）：{existing}\n\
-         请生成最多 {target} 条知识条目，模块只能是：{modules}。\n\
+         请生成最多 {target} 条可复用知识条目，模块只能是：{modules}。\n\
+         【知识卡标准】\n\
+         - 一条只表达一个可复用知识单元；不要把多段文章、整篇指南或 FAQ 合集塞进一条。\n\
+         - statement 用一句或两句可直接复用的定义、事实或话术；只有案例、步骤、对照确有必要时才用 text。\n\
+         - 事实、参数、资质、案例、客户与数字只能来自官方口径、已核实知识库或项目档案；没有依据的内容不要写成条目。\n\
+         - 不要生成“未提供的信息”“资料缺口”“待确认清单”这类条目；缺失资料只写进 gaps，不得塞进 items。\n\
+         - link/image/video/file 只能使用输入中已经明确给出的 URL；不得猜测网址、文件名或媒体地址。\n\
+         - 事实卡与表达卡分开：产品知识写可核验事实；卖点、话术写可复用表达，但不得把未证实效果写成事实。\n\
+         - 所选模块尽量均衡覆盖；话术条目的 scenario 只允许用在 sales_script / support_script。\n\
          每条给出 module、kind（statement/text/link/image/video/file）、title、body_markdown，\
-         可选 url、mime、tags；scenario 只允许用在 sales_script / support_script。\n\
-         要求：{rule} 只输出 JSON。",
+         可选 url、mime、tags。\n\
+         输出 JSON：{{\"items\":[...],\"gaps\":[\"缺少的资料\"]}}；gaps 只列缺口，不进入 items。\n\
+         要求：{rule}",
         brand = project.brand_name,
         industry = industry_label(project),
         region = project.region,
@@ -131,17 +142,53 @@ pub(crate) fn article_prompt(
     project: &Project,
     rendered: &str,
     template: &ArticleTemplate,
+    direction: &ArticleDirection,
     grounding: &Grounding,
 ) -> String {
+    let products = join_or_unbound(&template.bindings.product_names);
+    let keywords = join_or_unbound(&template.bindings.keyword_texts);
+    let audience = template
+        .bindings
+        .audience
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("未绑定");
+    let direction_title = if direction.title.trim().is_empty() {
+        "未填写"
+    } else {
+        direction.title.trim()
+    };
+    let direction_summary = if direction.summary.trim().is_empty() {
+        "未填写"
+    } else {
+        direction.summary.trim()
+    };
     sanitize_for_model(format!(
-        "企业：{brand}；行业：{industry}。\n模板提示词：{rendered}\n\
+        "企业：{brand}；行业：{industry}；地区：{region}；官网：{website}。\n\
+         【文章任务】\n方向标题：{direction_title}\n方向说明：{direction_summary}\n\
+         模板要求：{rendered}\n绑定产品：{products}\n绑定关键词：{keywords}\n目标人群：{audience}\n\
          {grounding}\n\
+         【GEO 写作要求】\n\
+         - 开头先用约 80-150 字直接回答核心问题，形成可独立引用的结论。\n\
+         - 用 2-5 个 H2 按用户真实问题组织；每节开头先给结论，再给依据、步骤或对比，并保证单节可独立阅读。\n\
+         - 关键参数、数字、资质、案例与客户名称只能来自官方口径或已核实知识；没有依据时不要补造具体值。\n\
+         - 不要另起“未提供信息 / 资料缺口 / 待确认”清单；资料不足时自然避开无依据的具体结论，不写空泛宣传。\n\
+         - 按主题选用定义、选择维度、对比表、步骤清单、适用或不适用的边界、FAQ 中的一至两种，不要堆砌套话。\n\
+         - 模板中未替换的 {{{{slot}}}} 记号表示尚未绑定，不要自行补造具体名称或数字。\n\
          文风：{style}；目标字数：{length}。\n\
          只输出 JSON：{{\"title\":\"...\",\"body_markdown\":\"...\"}}；\
          {rule}",
         brand = project.brand_name,
         industry = industry_label(project),
+        region = project.region,
+        website = project.website.as_deref().unwrap_or("未填写"),
+        direction_title = direction_title,
+        direction_summary = direction_summary,
         rendered = rendered,
+        products = products,
+        keywords = keywords,
+        audience = audience,
         grounding = grounding.render(),
         style = if template.style.is_empty() {
             "专业、克制"
@@ -151,6 +198,20 @@ pub(crate) fn article_prompt(
         length = template.length,
         rule = COMPLIANCE_RULE,
     ))
+}
+
+fn join_or_unbound(values: &[String]) -> String {
+    let joined = values
+        .iter()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join("、");
+    if joined.is_empty() {
+        "未绑定".to_string()
+    } else {
+        joined
+    }
 }
 
 /// 项目行业的人类可读名：`industry_label` 优先（`Other` 的自定义名），否则枚举标签。
@@ -173,9 +234,10 @@ mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
     use geo_domain::{
-        ArticleTemplateBindings, ContentStatus, EntityCard, EntityFields, FieldStatus,
-        GroundingBudget, GroundingInput, Industry, KbEntry, KbEntryId, KbEntryKind, KbModule,
-        KbSource, Language, ProductSpec, ProjectId, ProjectStatus,
+        ArticleDirection, ArticleDirectionSource, ArticleDirectionStatus, ArticleTemplateBindings,
+        ContentStatus, EntityCard, EntityFields, FieldStatus, GroundingBudget, GroundingInput,
+        Industry, KbEntry, KbEntryId, KbEntryKind, KbModule, KbSource, Language, ProductSpec,
+        ProjectId, ProjectStatus,
     };
 
     fn now() -> DateTime<Utc> {
@@ -265,6 +327,18 @@ mod tests {
         }
     }
 
+    fn direction(project: &Project) -> ArticleDirection {
+        ArticleDirection {
+            id: "d1".to_string(),
+            project_id: project.id,
+            title: "选型指南".to_string(),
+            summary: "写给采购负责人".to_string(),
+            source: ArticleDirectionSource::Manual,
+            status: ArticleDirectionStatus::Active,
+            created_at: now(),
+        }
+    }
+
     fn assert_grounded(prompt: &str) {
         assert!(prompt.contains("宏宇环保科技有限公司"), "{prompt}");
         assert!(prompt.contains("双相不锈钢泵体"), "{prompt}");
@@ -295,7 +369,13 @@ mod tests {
         assert_prompt_is_clean(&faq_prompt(&project, &grounding, "旧问题", "售后", 4));
         assert_prompt_is_clean(&kb_prompt(&project, &grounding, "旧标题", "product", 4));
         assert_prompt_is_clean(&direction_prompt(&project, &grounding, "旧方向", 3));
-        assert_prompt_is_clean(&article_prompt(&project, &rendered, &template, &grounding));
+        assert_prompt_is_clean(&article_prompt(
+            &project,
+            &rendered,
+            &template,
+            &direction(&project),
+            &grounding,
+        ));
     }
 
     #[test]
@@ -338,6 +418,16 @@ mod tests {
     }
 
     #[test]
+    fn kb_prompt_uses_knowledge_card_contract_and_sends_gaps_separately() {
+        let project = project();
+        let prompt = kb_prompt(&project, &grounding(&project), "", "selling_point", 3);
+        assert!(prompt.contains("一条只表达一个"), "{prompt}");
+        assert!(prompt.contains("gaps"), "{prompt}");
+        assert!(prompt.contains("不要生成"), "{prompt}");
+        assert!(prompt.contains("资料缺口"), "{prompt}");
+    }
+
+    #[test]
     fn direction_prompt_carries_facts_and_knowledge() {
         let project = project();
         let prompt = direction_prompt(&project, &grounding(&project), "", 5);
@@ -353,12 +443,17 @@ mod tests {
             &project,
             "写一篇关于立式管道离心泵的文章",
             &template,
+            &direction(&project),
             &grounding(&project),
         );
         assert_grounded(&prompt);
         assert!(prompt.contains("写一篇关于立式管道离心泵的文章"));
         assert!(prompt.contains("专业、克制"));
         assert!(prompt.contains("1200"));
+        assert!(prompt.contains("方向标题：选型指南"), "{prompt}");
+        assert!(prompt.contains("方向说明：写给采购负责人"), "{prompt}");
+        assert!(prompt.contains("开头先用约 80-150 字"), "{prompt}");
+        assert!(prompt.contains("GEO 写作要求"), "{prompt}");
     }
 
     #[test]

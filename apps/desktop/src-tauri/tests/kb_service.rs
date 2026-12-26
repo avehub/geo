@@ -347,6 +347,37 @@ async fn generate_persists_model_entries_as_pending_review() {
 }
 
 #[tokio::test]
+async fn generate_keeps_missing_information_gaps_out_of_the_library() {
+    let (state, _server, _secrets) = state_with_bodies(vec![openai_response(
+        &serde_json::json!({
+            "items": [],
+            "gaps": ["成立年份", "资质认证", "价格区间"]
+        })
+        .to_string(),
+    )])
+    .await;
+    let project_id = project(&state).await;
+    let created = KbService::from_state(&state)
+        .generate(
+            project_id,
+            KbGenerateOptions {
+                modules: vec![KbModule::Product],
+                target_count: 5,
+            },
+            now(),
+        )
+        .await
+        .expect("只有资料缺口时返回空数组");
+    assert!(created.is_empty(), "资料缺口不得落成知识条目");
+    assert!(KbService::from_state(&state)
+        .board(project_id)
+        .await
+        .unwrap()
+        .entries
+        .is_empty());
+}
+
+#[tokio::test]
 async fn generate_skips_titles_already_in_the_library() {
     let (state, _server, _secrets) = state_with_bodies(vec![kb_json(&[
         ("brand", "text", "已有标题", "新正文", None),

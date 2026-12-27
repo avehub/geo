@@ -21,7 +21,11 @@ use sqlx::SqlitePool;
 use crate::error::{err_codes, IpcError};
 
 /// 抓取时对外声明的 UA。带联系方式是 robots 礼仪，也便于站点方联系而不是直接封 IP。
-pub const USER_AGENT: &str = "geo-desktop/0.1 (+https://gaodekuai.local/bot)";
+pub const USER_AGENT: &str = concat!(
+    "geo-desktop/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://geo.gaodekuai.com/bot)"
+);
 
 /// 单次自动建档最多抓多少页：够覆盖首页/关于/产品/FAQ/联系，又不至于拖太久。
 pub const MAX_CRAWL_PAGES: usize = 8;
@@ -361,8 +365,24 @@ mod tests {
 
     #[test]
     fn user_agent_identifies_the_product() {
-        assert!(USER_AGENT.contains("geo"));
-        assert!(USER_AGENT.contains("0.1"));
+        // 形式与隐私政策 §2.3 逐字一致：geo-desktop/<应用版本号> (+https://geo.gaodekuai.com/bot)。
+        assert!(
+            USER_AGENT.starts_with(concat!(
+                "geo-desktop/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://"
+            )),
+            "UA 应带产品名与当前版本号：{USER_AGENT}"
+        );
+        // 联系 URL 必须可解析：`.local` 是保留后缀，写了等于没写（发布规格 §9-15）。
+        assert!(
+            USER_AGENT.contains("geo.gaodekuai.com/bot"),
+            "UA 应带官网联系地址：{USER_AGENT}"
+        );
+        assert!(
+            !USER_AGENT.contains(".local"),
+            "UA 不得再用保留后缀 .local：{USER_AGENT}"
+        );
     }
 
     #[test]

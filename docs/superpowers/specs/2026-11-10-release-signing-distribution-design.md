@@ -162,7 +162,9 @@ mise run version:check            # 只校验三处是否一致，不一致退�
 ### DR-R7 产物完整性：`SHA256SUMS.txt` 作为 release asset
 
 `release.yml` 在上传前对所有安装包算 SHA-256，生成一份 `SHA256SUMS.txt` 一起传。
-下载页展示校验值。客户侧核验：
+下载页展示校验值。🔴 清单必须覆盖**每一个**可识别安装包——含 macOS updater 的 `.app.tar.gz`
+（后台「从 GitHub Release 导入产物」对未列摘要的产物直接拒绝导入，2026-12-27 v0.4.3 踩过）：
+`.app.tar.gz` 由 macOS build job 直接上传 Release，所以它同时要留一份 `updater-*` workflow artifact 给 checksums job。客户侧核验：
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt        # macOS

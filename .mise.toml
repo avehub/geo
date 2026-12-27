@@ -68,6 +68,7 @@ run = [
   "pnpm --dir apps/desktop/ui run test",
   "scripts/tests/version.test.sh",
   "scripts/tests/msix-manifest.test.sh",
+  "scripts/tests/release-sums.test.sh",
   "scripts/tests/release-dmg.test.sh",
   "scripts/tests/dev-sign.test.sh",
   "scripts/tests/dev-local.test.sh",

@@ -13,6 +13,13 @@
 > 站点抓取 `USER_AGENT` 由 `geo-desktop/0.1 (+https://gaodekuai.local/bot)` 改为
 > `geo-desktop/<版本号> (+https://geo.gaodekuai.com/bot)`（版本号取 `CARGO_PKG_VERSION`，随版本号单一真值源同步；
 > 收口发布规格 §9 第 15 项）。未改命令面、DTO、迁移。
+> 同日发布 **v0.4.3**（GitHub Release 已转正为 latest）：首跑 macOS 两个作业因 GitHub arm64 runner
+> 容量不足被取消（"not acquired by Runner"），`gh run rerun --failed` 两次后成功；自动产出的
+> `SHA256SUMS.txt` 漏了 macOS updater 的 `.app.tar.gz`（后台导入要求每个安装包都在清单里，
+> 缺摘要直接拒导）——已按 5 项补齐 v0.4.3 Release 的清单，并改 release.yml（macOS job 留档
+> `updater-<suffix>` artifact、checksums job 一并下载）+ 守卫 `scripts/tests/release-sums.test.sh`。
+> ⚠ 待办：后台（gdk_geo_admin「从 GitHub Release 导入产物」）导入 v0.4.3 后，
+> `geoapi.gaodekuai.com/client/v1/releases/latest.json` 才会从 0.4.2 翻到 0.4.3。
 
 > **2026-12-26 FAQ 生成任务书校准（命令面仍 122 条）**：走查截图里 FAQ 的 AI 答案写成
 > 「**资料现状** … 官方口径与已核实知识库均未提供 … **建议核验步骤**」，分类列与意图列逐字相同。

@@ -327,6 +327,17 @@ jobs:
           ( cd apps/desktop && ./ui/node_modules/.bin/tauri signer sign "$ROOT/$OUT" )
           gh release upload "$TAG" "$ROOT/$OUT" "$ROOT/$OUT.sig" --clobber
 
+      # 🔴 后台「从 GitHub Release 导入产物」要求每个可识别安装包都列在 SHA256SUMS.txt 里
+      #    （缺摘要直接拒绝导入），而 checksums job 只能看到 workflow artifact。
+      #    这里把 updater 包也留一份，否则 SHA256SUMS 又会漏掉 app.tar.gz（2026-12-27 v0.4.3 实测）。
+      - name: 留档 macOS updater 包（供 checksums job 算 SHA256SUMS）
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: updater-${{ matrix.suffix }}
+          path: GEO_*.app.tar.gz
+          if-no-files-found: error
+
   # ── Windows Store MSIX 包（主通道，DR-R3 修订 2026-11-13）──────────────────
   # 中国大陆主体无 Azure Artifact Signing 公共信任资格；Store 通道的 MSIX 在认证
   # 通过后由微软用自家证书重签：免费、无 SmartScreen 警告、Smart App Control 可装。
@@ -419,6 +430,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: bundle-*
+          path: artifacts
+          merge-multiple: false
+
+      # macOS updater 包（.app.tar.gz）由 build job 单独留档；不下载进来 SHA256SUMS 就少两项
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: updater-*
           path: artifacts
           merge-multiple: false
 

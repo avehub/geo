@@ -91,10 +91,10 @@ downloading / installing / ready / restarting 任一步失败 ──▶ applyFai
 
 ## 4. 待办 / 已知缺口
 
-- **法务文本**：用户点「立即升级」会再从更新端点下载安装包（`https://geoapi.gaodekuai.com/releases/...`）。
-  `docs/legal/privacy-policy.zh-CN.md` §3.3 / §6 表与 `docs/legal/terms-of-service.zh-CN.md` 第 5 节
-  目前只写了「点检查更新时发一次 GET」，应补一句「点立即升级时从同一更新端点下载安装包（仅标准请求头）」。
-  ⚠ 本轮未改法务文件（该文件工作区已有别的未提交改动，避免混写集）；上线前须补。
+- **法务文本**（✅ 2026-12-27 已补）：用户点「立即升级」会再从更新端点下载安装包
+  （`https://geoapi.gaodekuai.com/releases/...`）。`docs/legal/privacy-policy.zh-CN.md` §3.3 / §6 表
+  与 `docs/legal/terms-of-service.zh-CN.md` §3.1 已写明「点『立即升级』时按更新端点返回的地址下载
+  新版本安装包（仅标准 HTTP 报文头）」。
 - **真机验收**：需要一台装着旧版（如 0.4.0）的机器点一次「立即升级 → 重启升级」确认版本变成 0.4.2；
   单元测试只覆盖前端状态机与调用顺序，不覆盖签名校验、NSIS 安装与 macOS 包替换。
 - **Linux**：部分发行版不支持应用内升级（飞书同样如此），后续按平台给「下载安装包手动安装」分支。

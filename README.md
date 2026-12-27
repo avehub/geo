@@ -151,7 +151,7 @@ scripts/         图标生成、fixture 录制/自检、版本同步、发布门
 brand/           图标源图（icon-source.png）
 docker/          CI 一致性镜像（dev.Dockerfile）
 .github/         GitHub Actions：ci.yml（门禁，跑在上面的镜像里）+ release.yml（tag 触发的签名发布）
-docs/legal/      隐私政策与用户协议草稿（发布前须法务复核）
+docs/legal/      隐私政策与用户协议（zh-CN 权威版本，随版本同步修订）
 ```
 
 数据不出本地：品牌档案、竞品清单、原始回答快照全部存于本机 SQLite，API Key 存系统钥匙串。

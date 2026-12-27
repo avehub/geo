@@ -480,6 +480,7 @@ CI（美区 runner）不受影响。
 6. **`fixtures/` 与 `docs/superpowers/` 的人工通读未做**：DR-R10 要求，目前只做了自动化密钥扫描。
 7. **仓库转 public 的动作本身不可逆**（历史随之公开），属规则 10 的边界，需产品负责人显式确认。
 8. **法务文档尚是草稿**：`docs/legal/*` 有 `【待填：…】` 占位符，未过法务不得对外发布。
+   **✅ 2026-12-27 收口**：占位符已补齐、草稿声明已摘除，文本口径对齐 0.4.2（对外发布前仍以法务复核为准）。
 9. **著作权主体名待确认**：`LICENSE` 抬头目前写 `稿钱GEO（gdk_auto_article）`，
    与 `Cargo.toml` 的 `authors = ["稿钱GEO <dev@gaodekuai.local>"]` 保持一致。
    对外发布前应换成**登记的公司全称**（营业执照上的名称），`dev@gaodekuai.local`
@@ -492,6 +493,7 @@ CI（美区 runner）不受影响。
 12. **法务文档草稿已完成但含 24 处 `【待填】` 占位符**（跨两份文件去重后 **17 个不同项**：两份共用 7 + 隐私政策独有 3 + 用户协议独有 7）：
     `docs/legal/privacy-policy.zh-CN.md`（362 行）与 `terms-of-service.zh-CN.md`（302 行）。
     未过法务、未补齐占位符前不得对外发布；`release-check.sh` 会因此 FAIL（`--allow-draft-legal` 仅供内测）。
+    **✅ 2026-11-12 占位符全部补齐；2026-12-27 草稿声明摘除、文本口径对齐 0.4.2。**
 
 以下 12–18 项是**写隐私政策时顺带发现的代码 / 文案与文档不一致**，其中 12、13 是发布前必修：
 
@@ -520,6 +522,8 @@ CI（美区 runner）不受影响。
     `geo-desktop/0.1 (+https://gaodekuai.local/bot)`，`.local` 是保留后缀。注释说带联系方式是
     robots 礼仪，但一个解析不了的 URL 起不到该作用，反而可能被判为可疑爬虫。
     官网域名定下来后要同步改这里 + 隐私政策里两处逐字引用的 UA。
+    **✅ 2026-12-27 已修**：`USER_AGENT` 改为 `geo-desktop/<CARGO_PKG_VERSION> (+https://geo.gaodekuai.com/bot)`
+    （版本号随 `Cargo.toml` workspace 同步），与隐私政策 §2.3 逐字一致；单测断言版本号取自 `CARGO_PKG_VERSION` 且不含 `.local`。
 16. **`CollectionService::new` 的截图目录默认值指向 `std::env::temp_dir()`**，与 `state.rs:170`
     的 `<data_dir>/screenshots` 不一致。生产路径全走 `from_state`（已核实 6 处调用点），
     **当前不会真的写到临时目录**；但 `tauri.conf.json` 的 `assetProtocol` scope 里还留着

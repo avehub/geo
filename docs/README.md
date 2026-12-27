@@ -69,7 +69,7 @@
 | [`../LICENSE`](../LICENSE) | 专有软件许可协议（All Rights Reserved） |
 | [`../SECURITY.md`](../SECURITY.md) | 漏洞报告渠道 + 安全不变量 + 已知风险面 |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | 环境、命令、开发纪律、提交规范、验收要求 |
-| [`legal/`](legal/) | 隐私政策与用户协议**草稿**（发布前须法务复核 + 补齐 `【待填：…】` 占位符） |
+| [`legal/`](legal/) | 隐私政策与用户协议（zh-CN 权威版本；随版本同步修订，`release-check.sh` 校验无 `【待填】` 占位符与绝对化用语） |
 
 ## 维护方式
 
